@@ -63,6 +63,9 @@ pub fn create(allocator: std.mem.Allocator, instance: *base.Instance) VkError!*S
     interface.props.device_id = lib.device_id;
     interface.props.device_type = .cpu;
     interface.props.pipeline_cache_uuid = lib.pipeline_cache_uuid;
+    interface.device_uuid = lib.device_uuid;
+    interface.driver_uuid = lib.driver_uuid;
+
     interface.props.limits = .{
         .max_image_dimension_1d = 4096,
         .max_image_dimension_2d = 4096,
@@ -187,6 +190,9 @@ pub fn create(allocator: std.mem.Allocator, instance: *base.Instance) VkError!*S
         .size = std.process.totalSystemMemory() catch lib.physical_device_fallback_heap_size,
         .flags = .{ .device_local = true },
     };
+
+    interface.max_per_set_descriptors = std.math.maxInt(u32);
+    interface.max_memory_allocation_size = @min(interface.mem_props.memory_heaps[0].size, std.math.maxInt(usize));
 
     interface.host_query_reset = true;
     interface.features = .{
@@ -851,9 +857,6 @@ fn isFormatSupported(
     tiling: vk.ImageTiling,
     usage: vk.ImageUsageFlags,
 ) VkError!bool {
-    if (base.format.isCompressed(format) and (usage.transfer_src or usage.transfer_dst))
-        return false;
-
     const format_properties = try self.interface.getFormatProperties(format);
     const format_features = switch (tiling) {
         .linear => format_properties.linear_tiling_features,

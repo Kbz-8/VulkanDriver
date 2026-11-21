@@ -12,9 +12,20 @@ const Self = @This();
 pub const ObjectType: vk.ObjectType = .physical_device;
 
 props: vk.PhysicalDeviceProperties,
+device_uuid: [vk.UUID_SIZE]u8 = @splat(0),
+driver_uuid: [vk.UUID_SIZE]u8 = @splat(0),
+
+subgroup_props: vk.PhysicalDeviceSubgroupProperties = .{
+    .subgroup_size = 1,
+    .supported_stages = .{},
+    .supported_operations = .{},
+    .quad_operations_in_all_stages = .false,
+},
 mem_props: vk.PhysicalDeviceMemoryProperties,
 features: vk.PhysicalDeviceFeatures,
 host_query_reset: bool = false,
+max_per_set_descriptors: u32 = 0,
+max_memory_allocation_size: vk.DeviceSize = 0,
 queue_family_props: std.ArrayList(vk.QueueFamilyProperties),
 instance: *Instance,
 dispatch_table: *const DispatchTable,
@@ -72,9 +83,57 @@ pub fn getFeatures2(self: *const Self, features: *vk.PhysicalDeviceFeatures2KHR)
     var next: ?*vk.BaseOutStructure = @ptrCast(@alignCast(features.p_next));
     while (next) |node| : (next = node.p_next) {
         switch (node.s_type) {
+            .physical_device_16bit_storage_features => clearQueryPayload(vk.PhysicalDevice16BitStorageFeatures, node),
+            .physical_device_multiview_features => clearQueryPayload(vk.PhysicalDeviceMultiviewFeatures, node),
+            .physical_device_pipeline_creation_cache_control_features => clearQueryPayload(vk.PhysicalDevicePipelineCreationCacheControlFeatures, node),
+            .physical_device_protected_memory_features => clearQueryPayload(vk.PhysicalDeviceProtectedMemoryFeatures, node),
+            .physical_device_sampler_ycbcr_conversion_features => clearQueryPayload(vk.PhysicalDeviceSamplerYcbcrConversionFeatures, node),
+            .physical_device_shader_draw_parameters_features => clearQueryPayload(vk.PhysicalDeviceShaderDrawParametersFeatures, node),
+            .physical_device_variable_pointers_features => clearQueryPayload(vk.PhysicalDeviceVariablePointersFeatures, node),
             .physical_device_host_query_reset_features => {
                 const host_query_reset: *vk.PhysicalDeviceHostQueryResetFeatures = @ptrCast(node);
                 host_query_reset.host_query_reset = if (self.host_query_reset) .true else .false;
+            },
+            else => {},
+        }
+    }
+}
+
+fn clearQueryPayload(comptime T: type, node: *vk.BaseOutStructure) void {
+    writeQueryPayload(T, node, std.mem.zeroes(T));
+}
+
+fn writeQueryPayload(comptime T: type, node: *vk.BaseOutStructure, value: T) void {
+    const output: *T = @ptrCast(@alignCast(node));
+    var payload = value;
+    payload.s_type = output.s_type;
+    payload.p_next = output.p_next;
+    output.* = payload;
+}
+
+pub fn getProperties2(self: *const Self, properties: *vk.PhysicalDeviceProperties2) void {
+    properties.properties = self.props;
+
+    var next: ?*vk.BaseOutStructure = @ptrCast(@alignCast(properties.p_next));
+    while (next) |node| : (next = node.p_next) {
+        switch (node.s_type) {
+            .physical_device_id_properties => writeQueryPayload(vk.PhysicalDeviceIDProperties, node, .{
+                .device_uuid = self.device_uuid,
+                .driver_uuid = self.driver_uuid,
+                .device_luid = @splat(0),
+                .device_node_mask = 0,
+                .device_luid_valid = .false,
+            }),
+            .physical_device_multiview_properties => clearQueryPayload(vk.PhysicalDeviceMultiviewProperties, node),
+            .physical_device_protected_memory_properties => clearQueryPayload(vk.PhysicalDeviceProtectedMemoryProperties, node),
+            .physical_device_subgroup_properties => writeQueryPayload(vk.PhysicalDeviceSubgroupProperties, node, self.subgroup_props),
+            .physical_device_point_clipping_properties => writeQueryPayload(vk.PhysicalDevicePointClippingProperties, node, .{
+                .point_clipping_behavior = .all_clip_planes,
+            }),
+            .physical_device_maintenance_3_properties => {
+                const maintenance: *vk.PhysicalDeviceMaintenance3Properties = @ptrCast(@alignCast(node));
+                maintenance.max_per_set_descriptors = self.max_per_set_descriptors;
+                maintenance.max_memory_allocation_size = self.max_memory_allocation_size;
             },
             else => {},
         }

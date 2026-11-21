@@ -46,6 +46,8 @@ pub const vulkan_version = vk.makeApiVersion(
     config.soft_vulkan_version.patch,
 );
 pub const device_id = 0x600DCAFE;
+pub const device_uuid: [vk.UUID_SIZE]u8 = "ApeSoftDevUUIDxx".*;
+pub const driver_uuid: [vk.UUID_SIZE]u8 = "ApeSoftDrvUUIDxx".*;
 pub const pipeline_cache_uuid: [vk.UUID_SIZE]u8 = "ApeSoftCacheUUID".*;
 
 /// Generic system memory.

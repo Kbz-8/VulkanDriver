@@ -607,9 +607,9 @@ pub export fn apeGetPhysicalDeviceImageFormatProperties(
         .flags = flags,
     };
 
-    var properties2: vk.ImageFormatProperties2 = .{ .image_format_properties = undefined };
+    var properties2: vk.ImageFormatProperties2 = .{ .image_format_properties = std.mem.zeroes(vk.ImageFormatProperties) };
     const result = @call(.always_inline, apeGetPhysicalDeviceImageFormatProperties2, .{ p_physical_device, &info, &properties2 });
-    if (result == .success)
+    if (result == .success or result == .error_format_not_supported)
         properties.* = properties2.image_format_properties;
 
     return result;
@@ -771,7 +771,11 @@ pub export fn apeGetPhysicalDeviceImageFormatProperties2(p_physical_device: vk.P
         format_info.tiling,
         format_info.usage,
         format_info.flags,
-    ) catch |err| return toVkResult(err);
+    ) catch |err| {
+        if (err == VkError.FormatNotSupported)
+            properties.image_format_properties = std.mem.zeroes(vk.ImageFormatProperties);
+        return toVkResult(err);
+    };
     return .success;
 }
 
@@ -794,7 +798,7 @@ pub export fn apeGetPhysicalDeviceProperties2(p_physical_device: vk.PhysicalDevi
         return;
 
     const physical_device = Dispatchable(PhysicalDevice).fromHandleObject(p_physical_device) catch |err| return errorLogger(err);
-    properties.properties = physical_device.props;
+    physical_device.getProperties2(properties);
 }
 
 pub export fn apeGetPhysicalDeviceQueueFamilyProperties2(p_physical_device: vk.PhysicalDevice, count: *u32, properties: ?[*]vk.QueueFamilyProperties2) callconv(vk.vulkan_call_conv) void {
