@@ -304,7 +304,7 @@ fn cubeLodDerivative(face: u32, direction: @Vector(4, f64), derivative: @Vector(
 
 /// Returns raw log2(rho) relative to image view base mip
 pub fn lodFromDerivatives(image: *SoftImage, image_view: *SoftImageView, dim: shader_types.ImageDimension, coordinate: @Vector(4, f32), derivatives: shader_types.ImageDerivatives) f32 {
-    const extent = image.getMipLevelExtent(image_view.interface.subresource_range.base_mip_level);
+    const extent = image.getMipLevelExtentWithFormat(image_view.interface.subresource_range.base_mip_level, sampledFormat(image_view));
     const scale: [3]f64 = .{
         @floatFromInt(extent.width),
         @floatFromInt(extent.height),
@@ -426,7 +426,7 @@ fn readSampledFloat4(
 ) VkError!F32x4 {
     const range = image_view.interface.subresource_range;
     const format = sampledFormat(image_view);
-    const extent = image.getMipLevelExtent(mip_level);
+    const extent = image.getMipLevelExtentWithFormat(mip_level, sampledFormat(image_view));
     const width_f: f32 = @floatFromInt(extent.width);
     const height_f: f32 = @floatFromInt(extent.height);
 
@@ -515,7 +515,7 @@ fn readSampledInt4(
 ) VkError!U32x4 {
     const range = image_view.interface.subresource_range;
     const format = sampledFormat(image_view);
-    const extent = image.getMipLevelExtent(mip_level);
+    const extent = image.getMipLevelExtentWithFormat(mip_level, sampledFormat(image_view));
     const width_f: f32 = @floatFromInt(extent.width);
     const height_f: f32 = @floatFromInt(extent.height);
 
@@ -576,7 +576,7 @@ fn sampleImageFloat4Level(
     filter: vk.Filter,
     offset: ImageOffset,
 ) VkError!F32x4 {
-    const extent = image.getMipLevelExtent(mip_level);
+    const extent = image.getMipLevelExtentWithFormat(mip_level, sampledFormat(image_view));
     const coord: CubeCoordinate = switch (image_view.interface.view_type) {
         .@"1d_array" => .{
             .u = x,
@@ -664,7 +664,7 @@ pub fn sampleImageFloat4(
 }
 
 fn sampleImageDrefLevel(image: *SoftImage, image_view: *SoftImageView, sampler: *Self, dim: shader_types.ImageDimension, x: f32, y: f32, z: f32, w: f32, dref: f32, mip_level: u32, filter: vk.Filter, offset: ImageOffset) VkError!f32 {
-    const extent = image.getMipLevelExtent(mip_level);
+    const extent = image.getMipLevelExtentWithFormat(mip_level, sampledFormat(image_view));
     const coord: CubeCoordinate = switch (image_view.interface.view_type) {
         .@"1d_array" => .{
             .u = x,
@@ -729,7 +729,7 @@ fn sampleImageDrefLevel(image: *SoftImage, image_view: *SoftImageView, sampler: 
 
 pub fn sampleImageInt4(image: *SoftImage, image_view: *SoftImageView, sampler: *Self, dim: shader_types.ImageDimension, x: f32, y: f32, z: f32, lod: ?f32, offset: ImageOffset) VkError!U32x4 {
     const mip_level = sampleMipLevel(image_view, sampler, lod);
-    const extent = image.getMipLevelExtent(mip_level);
+    const extent = image.getMipLevelExtentWithFormat(mip_level, sampledFormat(image_view));
     const coord: CubeCoordinate = switch (image_view.interface.view_type) {
         .@"1d_array" => .{
             .u = x,

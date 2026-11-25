@@ -384,7 +384,7 @@ pub fn copy(
 
 pub fn readFloat4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubresource, format: vk.Format) VkError!F32x4 {
     const texel_size = base.format.texelSize(format);
-    const texel_offset = try self.getTexelMemoryOffset(offset, subresource);
+    const texel_offset = try self.getTexelMemoryOffsetWithFormat(offset, subresource, format);
     const map = try self.mapAsSliceWithAddedOffset(u8, texel_offset, texel_size);
     if (base.format.isCompressed(format)) {
         return compressed.readFloat4(
@@ -399,14 +399,14 @@ pub fn readFloat4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubreso
 
 pub fn readInt4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubresource, format: vk.Format) VkError!U32x4 {
     const texel_size = base.format.texelSize(format);
-    const texel_offset = try self.getTexelMemoryOffset(offset, subresource);
+    const texel_offset = try self.getTexelMemoryOffsetWithFormat(offset, subresource, format);
     const map = try self.mapAsSliceWithAddedOffset(u8, texel_offset, texel_size);
     return blitter.readInt4(map, format);
 }
 
 pub fn writeFloat4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubresource, format: vk.Format, pixel: F32x4) VkError!void {
     const texel_size = base.format.texelSize(format);
-    const texel_offset = try self.getTexelMemoryOffset(offset, subresource);
+    const texel_offset = try self.getTexelMemoryOffsetWithFormat(offset, subresource, format);
     const map = try self.mapAsSliceWithAddedOffset(u8, texel_offset, texel_size);
     if (base.format.isCompressed(format)) {
         compressed.writeFloat4(
@@ -423,7 +423,7 @@ pub fn writeFloat4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubres
 
 pub fn writeInt4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubresource, format: vk.Format, pixel: U32x4) VkError!void {
     const texel_size = base.format.texelSize(format);
-    const texel_offset = try self.getTexelMemoryOffset(offset, subresource);
+    const texel_offset = try self.getTexelMemoryOffsetWithFormat(offset, subresource, format);
     const map = try self.mapAsSliceWithAddedOffset(u8, texel_offset, texel_size);
     blitter.writeInt4(pixel, map, format);
 }
@@ -431,6 +431,14 @@ pub fn writeInt4(self: *Self, offset: vk.Offset3D, subresource: vk.ImageSubresou
 pub fn getTexelMemoryOffsetInSubresource(self: *const Self, offset: vk.Offset3D, subresource: vk.ImageSubresource) usize {
     const format = base.format.fromAspect(self.interface.format, subresource.aspect_mask);
     return @as(usize, @intCast(offset.z)) * self.interface.getSliceMemSizeForMipLevel(subresource.aspect_mask, subresource.mip_level) +
+        @divFloor(@as(usize, @intCast(offset.y)), base.format.blockHeight(format)) * self.interface.getRowPitchMemSizeForMipLevel(subresource.aspect_mask, subresource.mip_level) +
+        @divFloor(@as(usize, @intCast(offset.x)), base.format.blockWidth(format)) * base.format.texelSize(format);
+}
+
+pub fn getTexelMemoryOffsetWithFormat(self: *const Self, offset: vk.Offset3D, subresource: vk.ImageSubresource, format: vk.Format) VkError!usize {
+    // A block-texel compatible uncompressed view addresses whole compressed blocks.
+    return try self.getSubresourceOffset(subresource.aspect_mask, subresource.mip_level, subresource.array_layer) +
+        @as(usize, @intCast(offset.z)) * self.interface.getSliceMemSizeForMipLevel(subresource.aspect_mask, subresource.mip_level) +
         @divFloor(@as(usize, @intCast(offset.y)), base.format.blockHeight(format)) * self.interface.getRowPitchMemSizeForMipLevel(subresource.aspect_mask, subresource.mip_level) +
         @divFloor(@as(usize, @intCast(offset.x)), base.format.blockWidth(format)) * base.format.texelSize(format);
 }
@@ -538,6 +546,15 @@ pub fn getMipLevelExtent(self: *const Self, mip_level: u32) vk.Extent3D {
     if (extent.height == 0) extent.height = 1;
     if (extent.depth == 0) extent.depth = 1;
 
+    return extent;
+}
+
+pub fn getMipLevelExtentWithFormat(self: *const Self, mip_level: u32, format: vk.Format) vk.Extent3D {
+    var extent = self.getMipLevelExtent(mip_level);
+    if (base.format.isCompressed(self.interface.format) and !base.format.isCompressed(format)) {
+        extent.width = @intCast(base.format.blockCountX(self.interface.format, extent.width));
+        extent.height = @intCast(base.format.blockCountY(self.interface.format, extent.height));
+    }
     return extent;
 }
 

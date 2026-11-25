@@ -2,6 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 const base = @import("base");
 const zm = base.zm;
+const compressed = @import("compressed.zig");
 
 const VkError = base.VkError;
 
@@ -170,9 +171,18 @@ pub fn clear(pixel: vk.ClearValue, format: vk.Format, dst: *SoftImage, view_form
     }
 }
 
+fn readSourceTexel(src: []const u8, x: usize, y: usize, z: usize, slice_bytes: usize, pitch_bytes: usize, format: vk.Format) F32x4 {
+    const block_width = base.format.blockWidth(format);
+    const block_height = base.format.blockHeight(format);
+    const offset = computeOffset3D(x / block_width, y / block_height, z, slice_bytes, pitch_bytes, base.format.texelSize(format));
+    if (base.format.isCompressed(format))
+        return compressed.readFloat4(src[offset..], format, x % block_width, y % block_height);
+    return readFloat4(src[offset..], format);
+}
+
 fn sample(src: []const u8, pos: F32x4, dim: F32x4, slice_bytes: usize, pitch_bytes: usize, state: State) F32x4 {
     var color: F32x4 = .{ 0.0, 0.0, 0.0, 1.0 };
-    const src_texel_size = base.format.texelSize(state.src_format);
+
     var apply_srgb_convertion = true;
 
     if (state.filter == .nearest or base.format.isUnnormalizedInteger(state.src_format)) {
@@ -186,14 +196,11 @@ fn sample(src: []const u8, pos: F32x4, dim: F32x4, slice_bytes: usize, pitch_byt
             z = std.math.clamp(z, 0, @as(usize, @intFromFloat(dim[2])) - 1);
         }
 
-        const offset = computeOffset3D(x, y, z, slice_bytes, pitch_bytes, src_texel_size);
-        const src_map = src[offset..];
-
         if (state.src_samples > 1 and state.dst_samples == 1 and !base.format.isUnnormalizedInteger(state.src_format)) {
             const sample_stride = slice_bytes * @as(usize, @intFromFloat(dim[2]));
             color = zm.f32x4s(0.0);
             for (0..state.src_samples) |sample_index| {
-                var sample_color = readFloat4(src_map[sample_index * sample_stride ..], state.src_format);
+                var sample_color = readSourceTexel(src[sample_index * sample_stride ..], x, y, z, slice_bytes, pitch_bytes, state.src_format);
                 if (state.allow_srgb_conversion and base.format.isSrgb(state.src_format)) {
                     sample_color = applyScaleAndClamp(sample_color, state, true);
                     apply_srgb_convertion = false;
@@ -202,7 +209,7 @@ fn sample(src: []const u8, pos: F32x4, dim: F32x4, slice_bytes: usize, pitch_byt
             }
             color /= zm.f32x4s(@floatFromInt(state.src_samples));
         } else {
-            color = readFloat4(src_map, state.src_format);
+            color = readSourceTexel(src, x, y, z, slice_bytes, pitch_bytes, state.src_format);
         }
     } else {
         var x: f32 = pos[0];
@@ -229,23 +236,14 @@ fn sample(src: []const u8, pos: F32x4, dim: F32x4, slice_bytes: usize, pitch_byt
         if (state.filter_3D) {
             const iz1 = if (iz0 + 1 >= @as(usize, @intFromFloat(dim[2]))) iz0 else iz0 + 1;
 
-            const sample_0_0_0 = src[computeOffset3D(ix0, iy0, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_0_1_0 = src[computeOffset3D(ix1, iy0, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_1_0_0 = src[computeOffset3D(ix0, iy1, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_1_1_0 = src[computeOffset3D(ix1, iy1, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_0_0_1 = src[computeOffset3D(ix0, iy0, iz1, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_0_1_1 = src[computeOffset3D(ix1, iy0, iz1, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_1_0_1 = src[computeOffset3D(ix0, iy1, iz1, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_1_1_1 = src[computeOffset3D(ix1, iy1, iz1, slice_bytes, pitch_bytes, src_texel_size)..];
-
-            var pixel_0_0_0 = readFloat4(sample_0_0_0, state.src_format);
-            var pixel_0_1_0 = readFloat4(sample_0_1_0, state.src_format);
-            var pixel_1_0_0 = readFloat4(sample_1_0_0, state.src_format);
-            var pixel_1_1_0 = readFloat4(sample_1_1_0, state.src_format);
-            var pixel_0_0_1 = readFloat4(sample_0_0_1, state.src_format);
-            var pixel_0_1_1 = readFloat4(sample_0_1_1, state.src_format);
-            var pixel_1_0_1 = readFloat4(sample_1_0_1, state.src_format);
-            var pixel_1_1_1 = readFloat4(sample_1_1_1, state.src_format);
+            var pixel_0_0_0 = readSourceTexel(src, ix0, iy0, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_0_1_0 = readSourceTexel(src, ix1, iy0, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_1_0_0 = readSourceTexel(src, ix0, iy1, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_1_1_0 = readSourceTexel(src, ix1, iy1, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_0_0_1 = readSourceTexel(src, ix0, iy0, iz1, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_0_1_1 = readSourceTexel(src, ix1, iy0, iz1, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_1_0_1 = readSourceTexel(src, ix0, iy1, iz1, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_1_1_1 = readSourceTexel(src, ix1, iy1, iz1, slice_bytes, pitch_bytes, state.src_format);
 
             if (state.allow_srgb_conversion and base.format.isSrgb(state.src_format)) {
                 pixel_0_0_0 = applyScaleAndClamp(pixel_0_0_0, state, true);
@@ -269,15 +267,10 @@ fn sample(src: []const u8, pos: F32x4, dim: F32x4, slice_bytes: usize, pitch_byt
             color = ((pixel_0_0_0 * ix + pixel_0_1_0 * fx) * iy + (pixel_1_0_0 * ix + pixel_1_1_0 * fx) * fy) * iz +
                 ((pixel_0_0_1 * ix + pixel_0_1_1 * fx) * iy + (pixel_1_0_1 * ix + pixel_1_1_1 * fx) * fy) * fz;
         } else {
-            const sample_0_0 = src[computeOffset3D(ix0, iy0, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_0_1 = src[computeOffset3D(ix1, iy0, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_1_0 = src[computeOffset3D(ix0, iy1, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-            const sample_1_1 = src[computeOffset3D(ix1, iy1, iz0, slice_bytes, pitch_bytes, src_texel_size)..];
-
-            var pixel_0_0 = readFloat4(sample_0_0, state.src_format);
-            var pixel_0_1 = readFloat4(sample_0_1, state.src_format);
-            var pixel_1_0 = readFloat4(sample_1_0, state.src_format);
-            var pixel_1_1 = readFloat4(sample_1_1, state.src_format);
+            var pixel_0_0 = readSourceTexel(src, ix0, iy0, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_0_1 = readSourceTexel(src, ix1, iy0, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_1_0 = readSourceTexel(src, ix0, iy1, iz0, slice_bytes, pitch_bytes, state.src_format);
+            var pixel_1_1 = readSourceTexel(src, ix1, iy1, iz0, slice_bytes, pitch_bytes, state.src_format);
 
             if (state.allow_srgb_conversion and base.format.isSrgb(state.src_format)) {
                 pixel_0_0 = applyScaleAndClamp(pixel_0_0, state, true);

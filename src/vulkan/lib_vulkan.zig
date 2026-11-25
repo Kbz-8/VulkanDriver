@@ -125,40 +125,46 @@ const instance_pfn_map = std.StaticStringMap(vk.PfnVoidFunction).initComptime(.{
     functionMapEntryPoint("vkGetDeviceProcAddr"),
 });
 
-const physical_device_pfn_map = std.StaticStringMap(vk.PfnVoidFunction).initComptime(.{
-    functionMapEntryPoint("vkCreateDevice"),
-    functionMapEntryPoint("vkEnumerateDeviceExtensionProperties"),
-    functionMapEntryPoint("vkEnumerateDeviceLayerProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceFeatures"),
-    functionMapEntryPoint("vkGetPhysicalDeviceFeatures2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceFeatures2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceFormatProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceFormatProperties2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceFormatProperties2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceImageFormatProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceImageFormatProperties2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceImageFormatProperties2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceMemoryProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceMemoryProperties2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceMemoryProperties2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceProperties2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceProperties2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDevicePresentRectanglesKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceQueueFamilyProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceQueueFamilyProperties2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceQueueFamilyProperties2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSparseImageFormatProperties"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSparseImageFormatProperties2"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSparseImageFormatProperties2KHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSurfaceCapabilitiesKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSurfaceFormatsKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSurfacePresentModesKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceSurfaceSupportKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceWaylandPresentationSupportKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceXlibPresentationSupportKHR"),
-    functionMapEntryPoint("vkGetPhysicalDeviceXcbPresentationSupportKHR"),
-});
+const physical_device_pfn_map = block: {
+    @setEvalBranchQuota(65535);
+    break :block std.StaticStringMap(vk.PfnVoidFunction).initComptime(.{
+        functionMapEntryPoint("vkCreateDevice"),
+        functionMapEntryPoint("vkEnumerateDeviceExtensionProperties"),
+        functionMapEntryPoint("vkEnumerateDeviceLayerProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceExternalBufferProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceExternalFenceProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceExternalSemaphoreProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceFeatures"),
+        functionMapEntryPoint("vkGetPhysicalDeviceFeatures2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceFeatures2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceFormatProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceFormatProperties2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceFormatProperties2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceImageFormatProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceImageFormatProperties2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceImageFormatProperties2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceMemoryProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceMemoryProperties2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceMemoryProperties2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceProperties2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceProperties2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDevicePresentRectanglesKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceQueueFamilyProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceQueueFamilyProperties2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceQueueFamilyProperties2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSparseImageFormatProperties"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSparseImageFormatProperties2"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSparseImageFormatProperties2KHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSurfaceCapabilitiesKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSurfaceFormatsKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSurfacePresentModesKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceSurfaceSupportKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceWaylandPresentationSupportKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceXlibPresentationSupportKHR"),
+        functionMapEntryPoint("vkGetPhysicalDeviceXcbPresentationSupportKHR"),
+    });
+};
 
 const device_pfn_map = block: {
     @setEvalBranchQuota(65535);
@@ -284,6 +290,7 @@ const device_pfn_map = block: {
         functionMapEntryPoint("vkGetDeviceProcAddr"),
         functionMapEntryPoint("vkGetDeviceQueue"),
         functionMapEntryPoint("vkGetDeviceQueue2"),
+        functionMapEntryPoint("vkGetDescriptorSetLayoutSupport"),
         functionMapEntryPoint("vkGetEventStatus"),
         functionMapEntryPoint("vkGetFenceStatus"),
         functionMapEntryPoint("vkGetImageMemoryRequirements"),
@@ -310,6 +317,7 @@ const device_pfn_map = block: {
         functionMapEntryPoint("vkResetQueryPool"),
         functionMapEntryPoint("vkResetQueryPoolEXT"),
         functionMapEntryPoint("vkSetEvent"),
+        functionMapEntryPoint("vkTrimCommandPool"),
         functionMapEntryPoint("vkUnmapMemory"),
         functionMapEntryPoint("vkUpdateDescriptorSets"),
         functionMapEntryPoint("vkUpdateDescriptorSetWithTemplate"),
@@ -709,30 +717,36 @@ pub export fn apeGetPhysicalDeviceExternalBufferProperties(p_physical_device: vk
     entryPointBeginLogTrace(.vkGetPhysicalDeviceExternalBufferProperties);
     defer entryPointEndLogTrace();
 
-    _ = p_physical_device;
+    Dispatchable(PhysicalDevice).checkHandleValidity(p_physical_device) catch |err| return errorLogger(err);
     _ = info;
-    _ = properties;
-    notImplementedWarning();
+    // No external memory handle type is supported.
+    properties.external_memory_properties = .{
+        .external_memory_features = .{},
+        .export_from_imported_handle_types = .{},
+        .compatible_handle_types = .{},
+    };
 }
 
 pub export fn apeGetPhysicalDeviceExternalFenceProperties(p_physical_device: vk.PhysicalDevice, info: *const vk.PhysicalDeviceExternalFenceInfo, properties: *vk.ExternalFenceProperties) callconv(vk.vulkan_call_conv) void {
     entryPointBeginLogTrace(.vkGetPhysicalDeviceExternalFenceProperties);
     defer entryPointEndLogTrace();
 
-    _ = p_physical_device;
+    Dispatchable(PhysicalDevice).checkHandleValidity(p_physical_device) catch |err| return errorLogger(err);
     _ = info;
-    _ = properties;
-    notImplementedWarning();
+    properties.export_from_imported_handle_types = .{};
+    properties.compatible_handle_types = .{};
+    properties.external_fence_features = .{};
 }
 
 pub export fn apeGetPhysicalDeviceExternalSemaphoreProperties(p_physical_device: vk.PhysicalDevice, info: *const vk.PhysicalDeviceExternalSemaphoreInfo, properties: *vk.ExternalSemaphoreProperties) callconv(vk.vulkan_call_conv) void {
     entryPointBeginLogTrace(.vkGetPhysicalDeviceExternalSemaphoreProperties);
     defer entryPointEndLogTrace();
 
-    _ = p_physical_device;
+    Dispatchable(PhysicalDevice).checkHandleValidity(p_physical_device) catch |err| return errorLogger(err);
     _ = info;
-    _ = properties;
-    notImplementedWarning();
+    properties.export_from_imported_handle_types = .{};
+    properties.compatible_handle_types = .{};
+    properties.external_semaphore_features = .{};
 }
 
 pub export fn apeGetPhysicalDeviceFeatures2(p_physical_device: vk.PhysicalDevice, features: *vk.PhysicalDeviceFeatures2) callconv(vk.vulkan_call_conv) void {
@@ -2062,10 +2076,24 @@ pub export fn apeGetDescriptorSetLayoutSupport(p_device: vk.Device, info: *const
     entryPointBeginLogTrace(.vkGetDescriptorSetLayoutSupport);
     defer entryPointEndLogTrace();
 
-    _ = p_device;
-    _ = info;
-    _ = support;
-    notImplementedWarning();
+    support.supported = .false;
+    if (info.s_type != .descriptor_set_layout_create_info or support.s_type != .descriptor_set_layout_support)
+        return;
+
+    const device = Dispatchable(Device).fromHandleObject(p_device) catch |err| return errorLogger(err);
+    if (info.flags.toInt() != 0)
+        return;
+
+    var descriptor_count: u64 = 0;
+    if (info.binding_count != 0) {
+        const bindings = info.p_bindings orelse return;
+        for (bindings[0..info.binding_count]) |binding| {
+            // The layout stores max(binding) + 1 in a u32 before allocating it.
+            if (binding.binding == std.math.maxInt(u32)) return;
+            descriptor_count += binding.descriptor_count;
+        }
+    }
+    support.supported = if (descriptor_count <= device.physical_device.max_per_set_descriptors) .true else .false;
 }
 
 pub export fn apeGetDeviceQueue2(p_device: vk.Device, info: *const vk.DeviceQueueInfo2, p_queue: *vk.Queue) callconv(vk.vulkan_call_conv) void {
@@ -2128,10 +2156,12 @@ pub export fn apeTrimCommandPool(p_device: vk.Device, p_command_pool: vk.Command
     entryPointBeginLogTrace(.vkTrimCommandPool);
     defer entryPointEndLogTrace();
 
-    _ = p_device;
-    _ = p_command_pool;
+    const device = Dispatchable(Device).fromHandleObject(p_device) catch |err| return errorLogger(err);
+    const pool = NonDispatchable(CommandPool).fromHandleObject(p_command_pool) catch |err| return errorLogger(err);
+    if (pool.owner != device)
+        return errorLogger(VkError.InvalidHandleDrv);
     _ = flags;
-    notImplementedWarning();
+    // Trimming is an optional optimization; retain cached buffers for reuse.
 }
 
 pub export fn apeUpdateDescriptorSetWithTemplate(p_device: vk.Device, p_descriptor_set: vk.DescriptorSet, p_template: vk.DescriptorUpdateTemplate, data: *const anyopaque) callconv(vk.vulkan_call_conv) void {

@@ -634,6 +634,7 @@ fn executeVectorGroup(self: *Self, program: *const Program, options: RunOptions,
     // SIMD kernels operate on f32/u32 vectors. Other widths use scalar kernels
     if (instruction.scalar_bits != 32)
         return null;
+
     switch (instruction.opcode) {
         .acos => try self.groupUnaryFloat(instruction, .acos, mask),
         .acosh => try self.groupUnaryFloat(instruction, .acosh, mask),
@@ -641,7 +642,10 @@ fn executeVectorGroup(self: *Self, program: *const Program, options: RunOptions,
         .asinh => try self.groupUnaryFloat(instruction, .asinh, mask),
         .atan => try self.groupUnaryFloat(instruction, .atan, mask),
         .atanh => try self.groupUnaryFloat(instruction, .atanh, mask),
+        .bit_count => try self.groupUnaryInt(instruction, .bit_count, mask),
+        .bit_reverse => try self.groupUnaryInt(instruction, .bit_reverse, mask),
         .bitwise_and => try self.groupBinaryInt(instruction, .bitwise_and, mask),
+        .bitwise_not => try self.groupUnaryInt(instruction, .bitwise_not, mask),
         .bitwise_or => try self.groupBinaryInt(instruction, .bitwise_or, mask),
         .bitwise_xor => try self.groupBinaryInt(instruction, .bitwise_xor, mask),
         .ceil => try self.groupUnaryFloat(instruction, .ceil, mask),
@@ -666,6 +670,7 @@ fn executeVectorGroup(self: *Self, program: *const Program, options: RunOptions,
         .float_divide => try self.groupBinaryFloat(instruction, .divide, mask),
         .float_max => try self.groupBinaryFloat(instruction, .max, mask),
         .float_min => try self.groupBinaryFloat(instruction, .min, mask),
+        .float_mul_add => try self.groupTernaryFloat(instruction, .mul_add, mask),
         .float_multiply => try self.groupBinaryFloat(instruction, .multiply, mask),
         .float_subtract => try self.groupBinaryFloat(instruction, .subtract, mask),
         .floor => try self.groupUnaryFloat(instruction, .floor, mask),
@@ -677,9 +682,12 @@ fn executeVectorGroup(self: *Self, program: *const Program, options: RunOptions,
         .log => try self.groupUnaryFloat(instruction, .log, mask),
         .log2 => try self.groupUnaryFloat(instruction, .log2, mask),
         .logical_and => try self.groupBinaryInt(instruction, .logical_and, mask),
+        .logical_not => try self.groupUnaryInt(instruction, .logical_not, mask),
         .logical_or => try self.groupBinaryInt(instruction, .logical_or, mask),
         .negate_f32 => try self.groupUnaryFloat(instruction, .negate, mask),
+        .negate_i32 => try self.groupUnaryInt(instruction, .negate, mask),
         .pow => try self.groupBinaryFloat(instruction, .pow, mask),
+        .round => try self.groupUnaryFloat(instruction, .round, mask),
         .select => try self.groupSelect(instruction, mask),
         .sin => try self.groupUnaryFloat(instruction, .sin, mask),
         .sinh => try self.groupUnaryFloat(instruction, .sinh, mask),
@@ -800,8 +808,8 @@ fn groupUnaryInt(self: *Self, instruction: bc.Instruction, comptime operation: U
             .bit_count => @popCount(source),
             .bit_reverse => @bitReverse(source),
             .bitwise_not => ~source,
-            .logical_not => @intFromBool(source == 0),
-            .negate => 0 -% source,
+            .logical_not => @intFromBool(source == @as(U32x4, @splat(0))),
+            .negate => @as(U32x4, @splat(0)) -% source,
         };
         self.storeRegisterVectorMasked(@fromBackingInt(@intCast(@backingInt(instruction.a) + component)), result, mask);
     }
@@ -863,6 +871,28 @@ fn groupBinaryFloat(self: *Self, instruction: bc.Instruction, comptime operation
             .min => @select(f32, lhs > rhs, rhs, lhs),
             else => unreachable,
         };
+        self.storeRegisterVectorMasked(@fromBackingInt(@intCast(@backingInt(instruction.a) + component)), @bitCast(result), mask);
+    }
+}
+
+fn groupTernaryFloat(self: *Self, instruction: bc.Instruction, comptime operation: TernaryFloat, mask: LaneMask) RuntimeError!void {
+    if (instruction.components == 0)
+        return RuntimeError.InvalidBytecode;
+
+    try self.validateRegisterRange(instruction.a, instruction.components);
+    try self.validateRegisterRange(instruction.b, instruction.components);
+    try self.validateRegisterRange(instruction.c, instruction.components);
+    try self.validateRegisterRange(instruction.d, instruction.components);
+
+    for (0..instruction.components) |component| {
+        const a: F32x4 = @bitCast(self.loadRegisterVector(@fromBackingInt(@intCast(@backingInt(instruction.b) + component))));
+        const b: F32x4 = @bitCast(self.loadRegisterVector(@fromBackingInt(@intCast(@backingInt(instruction.c) + component))));
+        const c: F32x4 = @bitCast(self.loadRegisterVector(@fromBackingInt(@intCast(@backingInt(instruction.d) + component))));
+
+        const result = switch (operation) {
+            .mul_add => @mulAdd(F32x4, a, b, c),
+        };
+
         self.storeRegisterVectorMasked(@fromBackingInt(@intCast(@backingInt(instruction.a) + component)), @bitCast(result), mask);
     }
 }
@@ -1529,6 +1559,7 @@ fn binaryFloatTyped(self: *Self, comptime Float: type, instruction: bc.Instructi
     const F = ArithmeticFloat(Float);
     if (instruction.components == 0 or instruction.d != .invalid_register)
         return RuntimeError.InvalidBytecode;
+
     try self.validateRegisterRange(instruction.a, instruction.components);
     try self.validateRegisterRange(instruction.b, instruction.components);
     try self.validateRegisterRange(instruction.c, instruction.components);
@@ -1573,6 +1604,7 @@ fn ternaryFloatTyped(self: *Self, comptime Float: type, instruction: bc.Instruct
     const F = ArithmeticFloat(Float);
     if (instruction.components == 0)
         return RuntimeError.InvalidBytecode;
+
     try self.validateRegisterRange(instruction.a, instruction.components);
     try self.validateRegisterRange(instruction.b, instruction.components);
     try self.validateRegisterRange(instruction.c, instruction.components);
@@ -1884,7 +1916,7 @@ fn imageSizeQueryLod(self: *Self, program: *const Program, resource_images: []co
     if (mip >= 32)
         return RuntimeError.InvalidResource;
 
-    const extent = image.getMipLevelExtent(mip);
+    const extent = image.getMipLevelExtentWithFormat(mip, view.interface.format);
     const dimensions = [3]u32{ extent.width, extent.height, extent.depth };
 
     for (dimensions[0..spatial], 0..) |value, component|
@@ -1987,7 +2019,7 @@ fn imageGather(
     const view = try sampledImage(program, resource_images, pair.image);
     const sampler = try resourceSampler(program, resource_samplers, pair.sampler);
     const image: *SoftImage = @alignCast(@fieldParentPtr("interface", view.interface.image));
-    const extent = image.getMipLevelExtent(view.interface.subresource_range.base_mip_level);
+    const extent = image.getMipLevelExtentWithFormat(view.interface.subresource_range.base_mip_level, view.interface.format);
     if (extent.width == 0 or extent.height == 0)
         return RuntimeError.InvalidResource;
 
@@ -2359,7 +2391,7 @@ fn imageLocation(self: *const Self, view: *const SoftImageView, access: Program.
     offset.y = std.math.add(i32, offset.y, texel_offset.y) catch return null;
     offset.z = std.math.add(i32, offset.z, texel_offset.z) catch return null;
 
-    const extent = image.getMipLevelExtent(mip);
+    const extent = image.getMipLevelExtentWithFormat(mip, view.interface.format);
     if (offset.x < 0 or offset.y < 0 or offset.z < 0 or
         @as(u32, @intCast(offset.x)) >= extent.width or
         @as(u32, @intCast(offset.y)) >= extent.height or
