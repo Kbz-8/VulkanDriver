@@ -1,6 +1,6 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
-const Program = @import("../Program.zig");
+const Program = @import("../../Program.zig");
 const Runtime = @import("../Runtime.zig");
 const ir = shader_ir.ir;
 
@@ -104,8 +104,8 @@ test "[interpreter] side effects without results survive value liveness" {
     defer program.deinit();
     try std.testing.expectEqual(@as(usize, 0), program.register_count);
     try std.testing.expectEqual(@as(usize, 2), program.code.len);
-    try std.testing.expectEqual(@import("../bytecode.zig").Opcode.control_barrier, program.code[0].opcode);
-    try std.testing.expectEqual(@import("../bytecode.zig").Opcode.return_void, program.code[1].opcode);
+    try std.testing.expectEqual(@import("../../bytecode.zig").Opcode.control_barrier, program.code[0].opcode);
+    try std.testing.expectEqual(@import("../../bytecode.zig").Opcode.return_void, program.code[1].opcode);
 }
 
 test "[interpreter] genuinely live values still exhaust the 16-bit registers" {

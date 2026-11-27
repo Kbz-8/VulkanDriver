@@ -31,6 +31,13 @@
             .hash = "drm-0.0.1-uWWar0AwAQBgCM6qXzbj_QkceHZle8pi91UmbrmZI2ns",
         },
 
+        // Soft dependencies
+        .zasmjit = .{
+            .url = "git+https://git.kbz8.me/kbz_8/ZasmJit#ca19676be186cc627686bc34125c47ddf5684cbe",
+            .hash = "zasmjit-0.1.0-Gs8BiF01BQBhLL6XV1zyGyaC83pp1Bpcs5UzBfKj4BYL",
+            .lazy = true,
+        },
+
         // Phi dependencies
         .miclib = .{
             .url = "git+https://git.kbz8.me/kbz_8/miclib-zig.git#0220a08384adfcb2bdc6b4556a880ac40ae1d5ba",

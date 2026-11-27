@@ -6,7 +6,8 @@ pub const c = @import("soft_c");
 pub const config = base.config;
 
 pub const Device = @import("device/Device.zig");
-pub const interpreter = @import("interpreter/root.zig");
+pub const runtime = @import("device/runtime/root.zig");
+pub const interpreter = runtime.interpreter;
 
 pub const SoftInstance = @import("SoftInstance.zig");
 pub const SoftDevice = @import("SoftDevice.zig");

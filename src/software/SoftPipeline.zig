@@ -18,7 +18,7 @@ pub const InputAttachmentSnapshot = struct {
 };
 
 const SoftInstance = @import("SoftInstance.zig");
-const InterpreterShader = @import("interpreter/Shader.zig");
+const InterpreterShader = @import("device/runtime/interpreter/Shader.zig");
 
 const Self = @This();
 pub const Interface = base.Pipeline;

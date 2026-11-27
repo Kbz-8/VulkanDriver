@@ -542,12 +542,29 @@ fn customSoft(
     _: *std.Build.Module,
     base_c_mod: *std.Build.Module,
     shader_ir_mod: *std.Build.Module,
-    _: std.Build.ResolvedTarget,
-    _: std.builtin.OptimizeMode,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
     _: bool,
 ) !void {
     lib_mod.addImport("soft_c", base_c_mod);
     lib_mod.addImport("shader_ir", shader_ir_mod);
+
+    const jit_requested = b.option(bool, "soft-jit", "Try ZasmJit for supported software shaders (64-bit Linux, macOS, Windows)") orelse false;
+    const jit_supported = switch (target.result.cpu.arch) {
+        .x86_64, .aarch64 => switch (target.result.os.tag) {
+            .linux, .macos, .windows => true,
+            else => false,
+        },
+        else => false,
+    };
+    const jit_enabled = jit_requested and jit_supported;
+    options.addOption(bool, "soft_jit", jit_enabled);
+    if (jit_requested and !jit_supported)
+        std.log.warn("Soft JIT is unavailable for {t}-{t}; using the interpreter", .{ target.result.cpu.arch, target.result.os.tag });
+    if (jit_enabled) {
+        const zasmjit = b.lazyDependency("zasmjit", .{ .target = target, .optimize = optimize }) orelse return error.UnresolvedDependency;
+        lib_mod.addImport("asmjit", zasmjit.module("asmjit"));
+    }
 
     const single_threaded_option = b.option(bool, "soft-single-threaded", "Single threaded runtime mode") orelse false;
 

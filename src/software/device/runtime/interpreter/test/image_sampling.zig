@@ -1,8 +1,8 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 
-const bc = @import("../bytecode.zig");
-const Program = @import("../Program.zig");
+const bc = @import("../../bytecode.zig");
+const Program = @import("../../Program.zig");
 
 test "[interpreter] generalized image samples lower dimensions, arrayedness, result kind, and LOD" {
     var module = try shader_ir.ir.parser.parseString(std.testing.allocator,

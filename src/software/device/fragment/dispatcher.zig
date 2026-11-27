@@ -6,9 +6,9 @@ const shader_types = @import("../../shader_types.zig");
 
 const rasterizer = @import("../rasterizer/common.zig");
 const Renderer = @import("../Renderer.zig");
-const interpreter_simd = @import("../../interpreter/simd.zig");
+const simd = @import("../runtime/simd.zig");
 const backend = @import("ir_interpreter.zig");
-const Program = @import("../../interpreter/Program.zig");
+const Program = @import("../runtime/Program.zig");
 
 pub const RuntimeError = error{
     InvalidShader,
@@ -98,11 +98,11 @@ pub fn acquireWorker(draw_call: *Renderer.DrawCall, batch_id: usize) base.VkErro
     return backend.acquireWorker(draw_call, batch_id);
 }
 
-pub inline fn shaderWave(worker: *Worker, invocations: *const [interpreter_simd.lane_count]WaveInvocation, mask: interpreter_simd.LaneMask) RuntimeError!WaveResult {
+pub inline fn shaderWave(worker: *Worker, invocations: *const [simd.lane_count]WaveInvocation, mask: simd.LaneMask) RuntimeError!WaveResult {
     return backend.shaderWave(worker, invocations, mask);
 }
 
-pub inline fn shaderWaveMasked(worker: *Worker, invocations: *const [interpreter_simd.lane_count]WaveInvocation, execution_mask: interpreter_simd.LaneMask, observable_mask: interpreter_simd.LaneMask) RuntimeError!WaveResult {
+pub inline fn shaderWaveMasked(worker: *Worker, invocations: *const [simd.lane_count]WaveInvocation, execution_mask: simd.LaneMask, observable_mask: simd.LaneMask) RuntimeError!WaveResult {
     return backend.shaderWaveMasked(worker, invocations, execution_mask, observable_mask);
 }
 

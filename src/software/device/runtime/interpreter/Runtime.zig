@@ -2,39 +2,24 @@ const std = @import("std");
 const vk = @import("vulkan");
 const format_info = @import("base").format;
 const zm = @import("base").zm;
-const shader_types = @import("../shader_types.zig");
+const shader_types = @import("../../../shader_types.zig");
 const shader_ir = @import("shader_ir");
-const bc = @import("bytecode.zig");
-const Program = @import("Program.zig");
-const simd = @import("simd.zig");
-const SoftImage = @import("../SoftImage.zig");
-const SoftImageView = @import("../SoftImageView.zig");
-const SoftBuffer = @import("../SoftBuffer.zig");
-const SoftBufferView = @import("../SoftBufferView.zig");
-const blitter = @import("../device/blitter.zig");
-const SoftSampler = @import("../SoftSampler.zig");
+const bc = @import("../bytecode.zig");
+const Program = @import("../Program.zig");
+const RegisterFile = @import("../RegisterFile.zig");
+const execution = @import("../execution.zig");
+const jit = @import("../jit/jit.zig");
+const simd = @import("../simd.zig");
+const SoftImage = @import("../../../SoftImage.zig");
+const SoftImageView = @import("../../../SoftImageView.zig");
+const SoftBuffer = @import("../../../SoftBuffer.zig");
+const SoftBufferView = @import("../../../SoftBufferView.zig");
+const blitter = @import("../../blitter.zig");
+const SoftSampler = @import("../../../SoftSampler.zig");
 
 const ids = shader_ir.ir.id;
 
-pub const RuntimeError = error{
-    BarrierDivergence,
-    DerivativeUnavailable,
-    BufferOutOfBounds,
-    DivisionByZero,
-    IntegerOverflow,
-    InvalidBytecode,
-    InvalidInterface,
-    InvalidLane,
-    InvalidResource,
-    InvalidResume,
-    ResourceNotBound,
-    ShiftOutOfRange,
-    StepLimitExceeded,
-    UnreachableExecuted,
-    WrongInterfaceDirection,
-    WrongInterfaceType,
-    WorkgroupMemoryUnavailable,
-};
+pub const RuntimeError = execution.RuntimeError;
 
 const UnaryInt = enum {
     absolute,
@@ -140,108 +125,35 @@ const CompareFloat = enum {
     unordered_less,
 };
 
-pub const Slot = bc.Slot;
-
-pub inline fn low32(value: Slot) u32 {
-    return @truncate(value);
-}
-
-pub inline fn readF32(value: Slot) f32 {
-    return @bitCast(low32(value));
-}
-
-pub inline fn writeF32(value: f32) Slot {
-    return @as(Slot, @as(u32, @bitCast(value)));
-}
-
-// Uses f32 intermediates then round to the declared width
-fn ArithmeticFloat(comptime Float: type) type {
-    return if (Float == f16) f32 else Float;
-}
-
-pub inline fn readFloat(comptime Float: type, value: Slot) ArithmeticFloat(Float) {
-    const Bits = @Int(.unsigned, @bitSizeOf(Float));
-    return @floatCast(@as(Float, @bitCast(@as(Bits, @truncate(value)))));
-}
-
-pub inline fn writeFloat(comptime Float: type, value: ArithmeticFloat(Float)) Slot {
-    const Bits = @Int(.unsigned, @bitSizeOf(Float));
-    return @as(Bits, @bitCast(@as(Float, @floatCast(value))));
-}
-
-pub inline fn readI32(value: Slot) i32 {
-    return @bitCast(low32(value));
-}
-
-pub inline fn writeI32(value: i32) Slot {
-    return @as(Slot, @as(u32, @bitCast(value)));
-}
+pub const Slot = execution.Slot;
+pub const low32 = execution.low32;
+pub const readF32 = execution.readF32;
+pub const writeF32 = execution.writeF32;
+pub const readFloat = execution.readFloat;
+pub const writeFloat = execution.writeFloat;
+pub const readI32 = execution.readI32;
+pub const writeI32 = execution.writeI32;
+const ArithmeticFloat = execution.ArithmeticFloat;
 
 pub const lane_count = simd.lane_count;
 pub const Lane = simd.Lane;
 pub const LaneMask = simd.LaneMask;
 pub const full_lane_mask = simd.full_lane_mask;
 
-pub const WaveResult = struct {
-    returned_mask: LaneMask,
-    discarded_mask: LaneMask,
-    barrier_mask: LaneMask,
-};
-
-pub const Outcome = enum {
-    returned,
-    discarded,
-    barrier,
-};
+pub const WaveResult = execution.WaveResult;
+pub const Outcome = execution.Outcome;
 
 const LaneOutcome = enum { returned, discarded, barrier };
 
-pub const RunOptions = struct {
-    max_steps: usize = 1_000_000,
-    push_constants: []const u8 = &.{},
-    resource_buffers: []const ?[]u8 = &.{},
-    resource_images: []const ?*SoftImageView = &.{},
-    resource_texel_buffers: []const ?*SoftBufferView = &.{},
-    resource_samplers: []const ?*SoftSampler = &.{},
-    workgroup_memory: ?[]u8 = null,
-    robust_buffer_access: bool = false,
-};
+pub const RunOptions = execution.RunOptions;
 
 const Self = @This();
 
-pub const LaneView = struct {
-    storage: []Slot,
-    lane: usize,
-    len: usize,
+pub const LaneView = RegisterFile.LaneView;
 
-    pub inline fn at(self: LaneView, index: usize) *Slot {
-        std.debug.assert(index < self.len);
-        return &self.storage[index * lane_count + self.lane];
-    }
-
-    pub inline fn get(self: LaneView, index: usize) Slot {
-        return self.at(index).*;
-    }
-
-    pub inline fn set(self: LaneView, index: usize, value: Slot) void {
-        self.at(index).* = value;
-    }
-
-    pub fn slice(self: LaneView, start: usize, end: usize) LaneView {
-        std.debug.assert(start <= end and end <= self.len);
-        return .{ .storage = self.storage[start * lane_count .. end * lane_count], .lane = self.lane, .len = end - start };
-    }
-
-    pub fn fill(self: LaneView, value: Slot) void {
-        for (0..self.len) |index| self.at(index).* = value;
-    }
-};
-
-allocator: std.mem.Allocator,
-register_backing: []Slot,
-scratch_backing: []Slot,
-register_count: usize,
-scratch_count: usize,
+register_file: RegisterFile,
+/// Borrowed from the shader that owns the Program this runtime was initialized with.
+native_entry: if (jit.enabled) ?jit.Entry else void = if (jit.enabled) null else {},
 registers: LaneView,
 scratch: LaneView,
 pcs: [lane_count]usize = @splat(0),
@@ -258,48 +170,22 @@ fast_path_lane_steps: usize = 0,
 state: enum { ready, running, barrier, completed } = .ready,
 
 pub fn init(allocator: std.mem.Allocator, program: *const Program) !Self {
-    const register_words = try std.math.mul(usize, program.register_count, lane_count);
-    const scratch_words = try std.math.mul(usize, program.scratch_count, lane_count);
-    const register_backing = try allocator.alloc(Slot, register_words);
-    errdefer allocator.free(register_backing);
-    const scratch_backing = try allocator.alloc(Slot, scratch_words);
-    errdefer allocator.free(scratch_backing);
-
-    @memset(register_backing, 0);
-    @memset(scratch_backing, 0);
-
-    for (program.initializers) |initializer| {
-        const start = @as(usize, @backingInt(initializer.register)) * lane_count;
-        @memset(register_backing[start..][0..lane_count], initializer.value);
-    }
-
     var self: Self = .{
-        .allocator = allocator,
-        .register_backing = register_backing,
-        .scratch_backing = scratch_backing,
-        .register_count = program.register_count,
-        .scratch_count = program.scratch_count,
-        .registers = .{ .storage = register_backing, .lane = 0, .len = program.register_count },
-        .scratch = .{ .storage = scratch_backing, .lane = 0, .len = program.scratch_count },
+        .register_file = try RegisterFile.init(allocator, program),
+        .registers = undefined,
+        .scratch = undefined,
     };
     self.resetWave(program, full_lane_mask, full_lane_mask);
     return self;
 }
 
 pub fn deinit(self: *Self) void {
-    self.allocator.free(self.register_backing);
-    self.allocator.free(self.scratch_backing);
+    self.register_file.deinit();
     self.* = undefined;
 }
 
 pub fn resetWave(self: *Self, program: *const Program, execution_mask: LaneMask, observable_mask: LaneMask) void {
-    std.debug.assert(program.register_count == self.register_count);
-    std.debug.assert(program.scratch_count == self.scratch_count);
-    for (program.interfaces) |optional_binding| {
-        const binding = optional_binding orelse continue;
-        const start = @as(usize, @backingInt(binding.span.base)) * lane_count;
-        @memset(self.register_backing[start..][0 .. @as(usize, binding.span.components) * lane_count], 0);
-    }
+    self.register_file.resetInterfaces(program);
     @memset(&self.pcs, program.entry_pc);
     self.execution_mask = execution_mask;
     self.observable_mask = observable_mask & execution_mask;
@@ -357,43 +243,15 @@ fn scalarOutcome(result: WaveResult) RuntimeError!Outcome {
 }
 
 pub fn writeInputLane(self: *Self, program: *const Program, lane: usize, variable: ids.InterfaceVariableId, values: []const u32) RuntimeError!void {
-    if (lane >= lane_count)
-        return RuntimeError.InvalidLane;
-    const binding = program.interfaceBinding(variable) orelse return RuntimeError.InvalidInterface;
-    if (binding.direction != .input)
-        return RuntimeError.WrongInterfaceDirection;
-    if (binding.span.components != values.len)
-        return RuntimeError.WrongInterfaceType;
-
-    const lane_registers = self.laneRegisters(@intCast(lane));
-    for (values, 0..) |value, component|
-        lane_registers.at(@as(usize, @backingInt(binding.span.base)) + component).* = value;
+    return self.register_file.writeInputLane(program, lane, variable, values);
 }
 
 pub fn readOutputLane(self: *const Self, program: *const Program, lane: usize, variable: ids.InterfaceVariableId, values: []u32) RuntimeError!void {
-    if (lane >= lane_count)
-        return RuntimeError.InvalidLane;
-    const binding = program.interfaceBinding(variable) orelse return RuntimeError.InvalidInterface;
-    if (binding.direction != .output)
-        return RuntimeError.WrongInterfaceDirection;
-    if (binding.span.components != values.len)
-        return RuntimeError.WrongInterfaceType;
-
-    const lane_registers = self.laneRegisters(lane);
-    for (values, 0..) |*value, component|
-        value.* = low32(lane_registers.get(@as(usize, @backingInt(binding.span.base)) + component));
+    return self.register_file.readOutputLane(program, lane, variable, values);
 }
 
 pub fn readOutputVector(self: *const Self, program: *const Program, variable: ids.InterfaceVariableId, component: usize) RuntimeError!@Vector(lane_count, u32) {
-    const binding = program.interfaceBinding(variable) orelse return RuntimeError.InvalidInterface;
-    if (binding.direction != .output)
-        return RuntimeError.WrongInterfaceDirection;
-    if (component >= binding.span.components)
-        return RuntimeError.WrongInterfaceType;
-    const register_index = std.math.add(usize, @backingInt(binding.span.base), component) catch return RuntimeError.InvalidBytecode;
-    if (register_index >= self.register_count)
-        return RuntimeError.InvalidBytecode;
-    return self.loadRegisterVector(@fromBackingInt(@intCast(register_index)));
+    return self.register_file.readOutputVector(program, variable, component);
 }
 
 pub fn runWave(self: *Self, program: *const Program, options: RunOptions) RuntimeError!WaveResult {
@@ -406,6 +264,8 @@ pub fn runWave(self: *Self, program: *const Program, options: RunOptions) Runtim
         },
         .running, .completed => return RuntimeError.InvalidResume,
     }
+
+    if (comptime jit.enabled) self.tryRunNative(options.max_steps);
 
     while (self.active_mask != 0) {
         if (self.steps >= options.max_steps)
@@ -483,6 +343,20 @@ pub fn runWave(self: *Self, program: *const Program, options: RunOptions) Runtim
     };
 }
 
+fn tryRunNative(self: *Self, max_steps: usize) void {
+    const entry = self.native_entry orelse return;
+    // A short budget must still stop at the same instruction and leave the
+    // same partial state as the interpreter. Native kernels never suspend.
+    if (self.steps != 0 or self.active_mask == 0 or entry.steps > max_steps) return;
+
+    entry.run(&self.register_file, self.active_mask);
+    self.setGroupPcs(self.active_mask, entry.steps);
+    self.steps = entry.steps;
+    self.lane_steps = entry.steps * @popCount(self.active_mask);
+    self.returned_mask = self.active_mask;
+    self.active_mask = 0;
+}
+
 fn nextExecutionGroup(self: *const Self, program: *const Program) RuntimeError!struct { pc: usize, mask: LaneMask } {
     var candidates = self.active_mask;
     while (candidates != 0) {
@@ -537,13 +411,11 @@ pub fn fastPathExecutedSteps(self: *const Self) usize {
 const laneBit = simd.laneBit;
 
 pub fn laneRegisters(self: *const Self, lane: usize) LaneView {
-    std.debug.assert(lane < lane_count);
-    return .{ .storage = self.register_backing, .lane = lane, .len = self.register_count };
+    return self.register_file.laneRegisters(lane);
 }
 
 pub fn laneScratch(self: *const Self, lane: usize) LaneView {
-    std.debug.assert(lane < lane_count);
-    return .{ .storage = self.scratch_backing, .lane = lane, .len = self.scratch_count };
+    return self.register_file.laneScratch(lane);
 }
 
 fn selectLane(self: *Self, lane: Lane) void {
@@ -574,13 +446,11 @@ fn storeRegisterVectorMasked(self: *Self, register: bc.Register, values: U32x4, 
 }
 
 fn loadSlotVector(self: *const Self, register: bc.Register) SlotVector {
-    const start = @as(usize, @backingInt(register)) * lane_count;
-    return self.register_backing[start..][0..lane_count].*;
+    return self.register_file.registerLanes(@backingInt(register)).*;
 }
 
 fn storeSlotVector(self: *Self, register: bc.Register, values: SlotVector) void {
-    const start = @as(usize, @backingInt(register)) * lane_count;
-    self.register_backing[start..][0..lane_count].* = values;
+    self.register_file.registerLanes(@backingInt(register)).* = values;
 }
 
 fn storeSlotVectorMasked(self: *Self, register: bc.Register, values: SlotVector, mask: LaneMask) void {
@@ -592,11 +462,11 @@ fn storeSlotVectorMasked(self: *Self, register: bc.Register, values: SlotVector,
 }
 
 fn loadScratchVector(self: *const Self, index: usize) SlotVector {
-    return self.scratch_backing[index * lane_count ..][0..lane_count].*;
+    return self.register_file.scratchLanes(index).*;
 }
 
 fn storeScratchVector(self: *Self, index: usize, values: SlotVector) void {
-    self.scratch_backing[index * lane_count ..][0..lane_count].* = values;
+    self.register_file.scratchLanes(index).* = values;
 }
 
 fn storeScratchVectorMasked(self: *Self, index: usize, values: SlotVector, mask: LaneMask) void {
@@ -696,7 +566,7 @@ fn executeVectorGroup(self: *Self, program: *const Program, options: RunOptions,
         .tanh => try self.groupUnaryFloat(instruction, .tanh, mask),
         .trunc => try self.groupUnaryFloat(instruction, .trunc, mask),
         .branch => {
-            if (instruction.immediate >= program.branches.len or @backingInt(instruction.a) >= self.register_count)
+            if (instruction.immediate >= program.branches.len or @backingInt(instruction.a) >= self.register_file.registerCount())
                 return RuntimeError.InvalidBytecode;
             const condition = self.loadRegisterVector(instruction.a) != @as(U32x4, @splat(0));
             const selected_lanes = laneMaskVector(mask);
@@ -736,21 +606,14 @@ fn executeVectorGroup(self: *Self, program: *const Program, options: RunOptions,
 }
 
 fn applyGroupEdge(self: *Self, program: *const Program, edge_index: u32, mask: LaneMask) RuntimeError!usize {
-    if (edge_index >= program.edges.len)
-        return RuntimeError.InvalidBytecode;
-
-    const edge = program.edges[edge_index];
-    const end = std.math.add(usize, edge.first_copy, edge.copy_count) catch return RuntimeError.InvalidBytecode;
-    if (end > program.copies.len or edge.target_pc >= program.code.len)
-        return RuntimeError.InvalidBytecode;
-
-    const copies = program.copies[edge.first_copy..end];
+    const edge = program.resolveEdge(edge_index) orelse return RuntimeError.InvalidBytecode;
+    const copies = edge.copies;
     for (copies) |item| {
         if (item.components == 0) continue;
         const scratch_base: usize = @backingInt(item.scratch_base);
         try self.validateRegisterRange(item.source, item.components);
         const scratch_end = std.math.add(usize, scratch_base, item.components) catch return RuntimeError.InvalidBytecode;
-        if (scratch_end > self.scratch_count)
+        if (scratch_end > self.register_file.scratchCount())
             return RuntimeError.InvalidBytecode;
         for (0..item.components) |component|
             self.storeScratchVectorMasked(scratch_base + component, self.loadSlotVector(@fromBackingInt(@intCast(@backingInt(item.source) + component))), mask);
@@ -2596,16 +2459,8 @@ fn resourceSampler(program: *const Program, resource_samplers: []const ?*SoftSam
 }
 
 fn applyEdge(self: *Self, program: *const Program, edge_index: u32) RuntimeError!u32 {
-    if (edge_index >= program.edges.len)
-        return RuntimeError.InvalidBytecode;
-
-    const edge = program.edges[edge_index];
-    const end = @as(usize, edge.first_copy) + edge.copy_count;
-
-    if (end > program.copies.len)
-        return RuntimeError.InvalidBytecode;
-
-    const copies = program.copies[edge.first_copy..end];
+    const edge = program.resolveEdge(edge_index) orelse return RuntimeError.InvalidBytecode;
+    const copies = edge.copies;
     for (copies) |item| {
         for (0..item.components) |component| {
             self.scratch.at(@as(usize, @backingInt(item.scratch_base)) + component).* = self.registers.at(@as(usize, @backingInt(item.source)) + component).*;
@@ -2616,9 +2471,6 @@ fn applyEdge(self: *Self, program: *const Program, edge_index: u32) RuntimeError
             self.registers.at(@as(usize, @backingInt(item.destination)) + component).* = self.scratch.at(@as(usize, @backingInt(item.scratch_base)) + component).*;
         }
     }
-
-    if (edge.target_pc >= program.code.len)
-        return RuntimeError.InvalidBytecode;
 
     return edge.target_pc;
 }

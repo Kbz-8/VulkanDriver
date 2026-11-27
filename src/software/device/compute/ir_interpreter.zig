@@ -5,9 +5,9 @@ const shader_ir = @import("shader_ir");
 const ExecutionDevice = @import("../Device.zig");
 const PipelineState = ExecutionDevice.PipelineState;
 const Batch = @import("Dispatcher.zig").Batch;
-const Shader = @import("../../interpreter/Shader.zig");
-const Program = @import("../../interpreter/Program.zig");
-const Runtime = @import("../../interpreter/Runtime.zig");
+const Shader = @import("../runtime/interpreter/Shader.zig");
+const Program = @import("../runtime/Program.zig");
+const Runtime = @import("../runtime/interpreter/Runtime.zig");
 const SoftBufferView = @import("../../SoftBufferView.zig");
 const SoftImageView = @import("../../SoftImageView.zig");
 const SoftSampler = @import("../../SoftSampler.zig");
@@ -45,7 +45,7 @@ pub const Context = struct {
 };
 
 pub fn prepare(allocator: std.mem.Allocator, shader: *Shader, state: *const PipelineState, io: std.Io) VkError!Context {
-    const local_size = shader.workgroup_size orelse return VkError.ValidationFailed;
+    const local_size = shader.program.execution_modes.workgroup_size orelse return VkError.ValidationFailed;
     const local_xy = std.math.mul(usize, local_size[0], local_size[1]) catch return VkError.ValidationFailed;
     const local_count = std.math.mul(usize, local_xy, local_size[2]) catch return VkError.ValidationFailed;
 

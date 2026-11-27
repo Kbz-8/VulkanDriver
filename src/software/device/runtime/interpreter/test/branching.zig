@@ -1,7 +1,7 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 
-const Program = @import("../Program.zig");
+const Program = @import("../../Program.zig");
 const Runtime = @import("../Runtime.zig");
 
 const ir = shader_ir.ir;
@@ -48,6 +48,23 @@ test "[interpreter] branches with block parameters" {
     var program = try Program.compile(std.testing.allocator, &module);
     defer program.deinit();
     module.deinit();
+
+    // A code generator can find block labels and branch targets without the IR.
+    try std.testing.expectEqual(@as(usize, 4), program.block_starts.len);
+    const entry, const less, const greater_equal, const merge = program.block_starts[0..4].*;
+    try std.testing.expectEqual(program.entry_pc, entry);
+    try std.testing.expect(entry < less and less < greater_equal and greater_equal < merge);
+    const conditional = program.code[less - 1];
+    try std.testing.expectEqual(.branch, conditional.opcode);
+    const branch = program.branches[conditional.immediate];
+    try std.testing.expectEqual(less, program.resolveEdge(branch.true_edge).?.target_pc);
+    try std.testing.expectEqual(greater_equal, program.resolveEdge(branch.false_edge).?.target_pc);
+    for ([_]u32{ greater_equal - 1, merge - 1 }) |pc| {
+        const jump = program.code[pc];
+        try std.testing.expectEqual(.jump_edge, jump.opcode);
+        try std.testing.expectEqual(merge, program.resolveEdge(jump.immediate).?.target_pc);
+    }
+    try std.testing.expectEqual(null, program.resolveEdge(@intCast(program.edges.len)));
 
     var runtime = try Runtime.init(std.testing.allocator, &program);
     defer runtime.deinit();

@@ -3,8 +3,8 @@ const vk = @import("vulkan");
 const base = @import("base");
 const shader_ir = @import("shader_ir");
 
-const Program = @import("../../interpreter/Program.zig");
-const Runtime = @import("../../interpreter/Runtime.zig");
+const Program = @import("../runtime/Program.zig");
+const Runtime = @import("../runtime/interpreter/Runtime.zig");
 const SoftPipeline = @import("../../SoftPipeline.zig");
 const Renderer = @import("../Renderer.zig");
 const ExecutionDevice = @import("../Device.zig");

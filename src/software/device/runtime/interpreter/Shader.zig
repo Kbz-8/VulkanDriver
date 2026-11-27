@@ -2,8 +2,9 @@ const std = @import("std");
 const base = @import("base");
 const shader_ir = @import("shader_ir");
 
-const Program = @import("Program.zig");
+const Program = @import("../Program.zig");
 const Runtime = @import("Runtime.zig");
+const jit = @import("../jit/jit.zig");
 
 const VkError = base.VkError;
 const ir = shader_ir.ir;
@@ -15,10 +16,11 @@ pub const RuntimeSlot = struct {
 
 const Self = @This();
 
+const NativeKernel = if (jit.enabled) ?jit.Kernel else void;
+
 program: Program,
 runtimes: []RuntimeSlot,
-workgroup_size: ?[3]u32,
-early_fragment_tests: bool = false,
+native_kernel: NativeKernel,
 
 pub fn compile(allocator: std.mem.Allocator, module: *const ir.module.Module, runtime_count: usize) VkError!Self {
     const expected_stage = module.stage;
@@ -31,7 +33,7 @@ pub fn compile(allocator: std.mem.Allocator, module: *const ir.module.Module, ru
     };
     errdefer program.deinit();
 
-    if (!hasCompatibleInterface(&program, expected_stage)) {
+    if (!program.hasCompatibleInterface()) {
         std.log.scoped(.IrInterpreter).err("unsupported {t} stage interface", .{expected_stage});
         for (program.interfaces, 0..) |optional_binding, index| {
             const binding = optional_binding orelse continue;
@@ -41,6 +43,11 @@ pub fn compile(allocator: std.mem.Allocator, module: *const ir.module.Module, ru
         }
         return VkError.ValidationFailed;
     }
+
+    var native_kernel: NativeKernel = if (jit.enabled) compileNative(&program) else {};
+    errdefer if (jit.enabled) {
+        if (native_kernel) |*kernel| kernel.deinit();
+    };
 
     const runtimes = allocator.alloc(RuntimeSlot, runtime_count) catch return VkError.OutOfDeviceMemory;
     var initialized: usize = 0;
@@ -53,6 +60,9 @@ pub fn compile(allocator: std.mem.Allocator, module: *const ir.module.Module, ru
 
     for (runtimes) |*slot| {
         slot.* = .{ .runtime = Runtime.init(allocator, &program) catch return VkError.OutOfDeviceMemory };
+        if (jit.enabled) {
+            if (native_kernel) |*kernel| slot.runtime.native_entry = kernel.entry;
+        }
         initialized += 1;
     }
 
@@ -61,8 +71,15 @@ pub fn compile(allocator: std.mem.Allocator, module: *const ir.module.Module, ru
     return .{
         .program = program,
         .runtimes = runtimes,
-        .workgroup_size = module.execution_modes.workgroup_size,
-        .early_fragment_tests = module.execution_modes.early_fragment_tests,
+        .native_kernel = native_kernel,
+    };
+}
+
+fn compileNative(program: *const Program) NativeKernel {
+    return jit.Kernel.compile(program) catch |err| {
+        if (err != error.UnsupportedProgram)
+            std.log.scoped(.SoftJit).debug("using the interpreter after JIT compilation failed: {s}", .{@errorName(err)});
+        return null;
     };
 }
 
@@ -70,70 +87,15 @@ pub fn deinit(self: *Self) void {
     for (self.runtimes) |*slot|
         slot.runtime.deinit();
 
+    if (jit.enabled) {
+        if (self.native_kernel) |*kernel| kernel.deinit();
+    }
     self.program.deinit();
     self.* = undefined;
 }
 
 pub fn workerCount(self: *const Self) usize {
     return if (self.program.uses_atomics) 1 else self.runtimes.len;
-}
-
-fn hasCompatibleInterface(program: *const Program, stage: ir.module.Stage) bool {
-    var has_position = false;
-    for (program.interfaces) |optional_binding| {
-        const binding = optional_binding orelse continue;
-        if (binding.span.kind == .mixed and binding.semantic != .location)
-            return false;
-        switch (binding.semantic) {
-            .location => {
-                if (stage == .compute or !binding.validLocation())
-                    return false;
-            },
-            .builtin => |builtin| switch (stage) {
-                .vertex => switch (builtin) {
-                    .vertex_index, .instance_index => if (binding.direction != .input or binding.span.components != 1 or
-                        (binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer)) return false,
-                    .position => {
-                        if (binding.direction != .output or binding.span.kind != .floating or binding.span.components != 4)
-                            return false;
-                        has_position = true;
-                    },
-                    .point_size => if (binding.direction != .output or binding.span.kind != .floating or binding.span.components != 1)
-                        return false,
-                    else => return false,
-                },
-                .compute => switch (builtin) {
-                    .device_index => return true,
-                    .global_invocation_id,
-                    .local_invocation_id,
-                    .workgroup_id,
-                    .num_workgroups,
-                    .workgroup_size,
-                    => if (binding.direction != .input or binding.span.kind != .unsigned_integer or binding.span.components != 3)
-                        return false,
-                    .local_invocation_index => if (binding.direction != .input or binding.span.kind != .unsigned_integer or binding.span.components != 1)
-                        return false,
-                    else => return false,
-                },
-                .fragment => switch (builtin) {
-                    .frag_coord => if (binding.direction != .input or binding.span.kind != .floating or binding.span.components != 4)
-                        return false,
-                    .front_facing => if (binding.direction != .input or binding.span.kind != .boolean or binding.span.components != 1)
-                        return false,
-                    .point_coord => if (binding.direction != .input or binding.span.kind != .floating or binding.span.components != 2)
-                        return false,
-                    .sample_id => if (binding.direction != .input or binding.span.components != 1 or
-                        (binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer)) return false,
-                    .frag_depth => if (binding.direction != .output or binding.span.kind != .floating or binding.span.components != 1)
-                        return false,
-                    .sample_mask => if (binding.span.components != 1 or (binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer))
-                        return false,
-                    else => return false,
-                },
-            },
-        }
-    }
-    return stage != .vertex or has_position;
 }
 
 test "IR interpreter accepts scalar vertex PointSize output" {
@@ -152,7 +114,7 @@ test "IR interpreter accepts scalar vertex PointSize output" {
 
     var program = try Program.compile(std.testing.allocator, &module);
     defer program.deinit();
-    try std.testing.expect(hasCompatibleInterface(&program, .vertex));
+    try std.testing.expect(program.hasCompatibleInterface());
 }
 
 test "homogeneous aggregate interface locations and component guards" {
@@ -177,7 +139,7 @@ test "homogeneous aggregate interface locations and component guards" {
     try builder.setTerminator(block, .return_void);
     var program = try Program.compile(std.testing.allocator, &module);
     defer program.deinit();
-    try std.testing.expect(hasCompatibleInterface(&program, .vertex));
+    try std.testing.expect(program.hasCompatibleInterface());
     for ([_]ir.id.InterfaceVariableId{ input, output }, [_]u32{ 0, 2 }) |variable, first| {
         const binding = program.interfaceBinding(variable).?;
         try std.testing.expectEqual(@as(u8, 12), binding.span.components);
@@ -197,16 +159,16 @@ test "homogeneous aggregate interface locations and component guards" {
     binding.span.kind = .mixed;
     try std.testing.expect(!binding.validLocation());
     binding = program.interfaceBinding(input).?;
-    binding.words = &.{.{ .location = @import("../shader_types.zig").max_output_locations, .component = 0 }};
+    binding.words = &.{.{ .location = @import("../../../shader_types.zig").max_output_locations, .component = 0 }};
     binding.span.components = 1;
     try std.testing.expect(!binding.validLocation());
 
     _ = try builder.addInterfaceVariable(rounded_rect, .input, .{ .location = .{
-        .location = @import("../shader_types.zig").max_output_locations - 1,
+        .location = @import("../../../shader_types.zig").max_output_locations - 1,
     } }, null);
     var overflowing = try Program.compile(std.testing.allocator, &module);
     defer overflowing.deinit();
-    try std.testing.expect(!hasCompatibleInterface(&overflowing, .vertex));
+    try std.testing.expect(!overflowing.hasCompatibleInterface());
 
     _ = try builder.addInterfaceVariable(vec4, .input, .{ .location = .{ .location = 0, .component = 1 } }, null);
     try std.testing.expectError(error.InvalidInterface, Program.compile(std.testing.allocator, &module));

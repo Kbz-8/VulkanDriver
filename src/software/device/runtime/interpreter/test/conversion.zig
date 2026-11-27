@@ -1,8 +1,8 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 
-const bc = @import("../bytecode.zig");
-const Program = @import("../Program.zig");
+const bc = @import("../../bytecode.zig");
+const Program = @import("../../Program.zig");
 const Runtime = @import("../Runtime.zig");
 const expectWords = @import("slot_helpers.zig").expectWords;
 

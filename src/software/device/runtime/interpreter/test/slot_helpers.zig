@@ -1,5 +1,5 @@
 const std = @import("std");
-const bc = @import("../bytecode.zig");
+const bc = @import("../../bytecode.zig");
 const Runtime = @import("../Runtime.zig");
 
 pub fn copyWords(destination: Runtime.LaneView, words: []const u32) void {

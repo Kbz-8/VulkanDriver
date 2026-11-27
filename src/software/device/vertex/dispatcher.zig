@@ -6,7 +6,7 @@ const SoftPipeline = @import("../../SoftPipeline.zig");
 
 const backend = @import("ir_interpreter.zig");
 
-pub const batch_width = @import("../../interpreter/Runtime.zig").lane_count;
+pub const batch_width = @import("../runtime/simd.zig").lane_count;
 
 pub const RunData = struct {
     allocator: std.mem.Allocator,

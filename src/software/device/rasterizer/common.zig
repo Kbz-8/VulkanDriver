@@ -6,7 +6,7 @@ const shader_types = @import("../../shader_types.zig");
 
 const blitter = @import("../blitter.zig");
 const Renderer = @import("../Renderer.zig");
-const interpreter_simd = @import("../../interpreter/simd.zig");
+const simd = @import("../runtime/simd.zig");
 
 const VkError = base.VkError;
 const F32x4 = zm.F32x4;
@@ -144,7 +144,7 @@ pub const PackedFragmentInputs = struct {
 
 pub const FragmentInputs = PackedFragmentInputs;
 
-pub const FragmentWaveOutputs = [shader_types.max_output_locations][4]@Vector(interpreter_simd.lane_count, u32);
+pub const FragmentWaveOutputs = [shader_types.max_output_locations][4]@Vector(simd.lane_count, u32);
 
 pub fn depthBiasConstantUnit(format: vk.Format, z: f32) f32 {
     return switch (format) {
@@ -615,9 +615,9 @@ pub fn writeOpaqueSingleSampleWaveToTargets(
     depth_stencil_state: ?vk.PipelineDepthStencilStateCreateInfo,
     base_x: usize,
     y: usize,
-    lane_mask: interpreter_simd.LaneMask,
-    depths: *const [interpreter_simd.lane_count]f32,
-    depth_already_applied: *const [interpreter_simd.lane_count]bool,
+    lane_mask: simd.LaneMask,
+    depths: *const [simd.lane_count]f32,
+    depth_already_applied: *const [simd.lane_count]bool,
     ordering: AttachmentOrdering,
 ) VkError!void {
     const pipeline_data = draw_call.renderer.state.pipeline.?.interface.mode.graphics;
@@ -625,8 +625,8 @@ pub fn writeOpaqueSingleSampleWaveToTargets(
         return;
 
     var output_mask = lane_mask;
-    for (0..interpreter_simd.lane_count) |lane| {
-        const bit = interpreter_simd.laneBit(@intCast(lane));
+    for (0..simd.lane_count) |lane| {
+        const bit = simd.laneBit(@intCast(lane));
         if ((output_mask & bit) == 0)
             continue;
         const x = base_x + lane;
@@ -660,14 +660,14 @@ pub fn writeOpaqueSingleSampleWaveToTargets(
 
     for (color_attachment_access, 0..) |maybe_color, location| {
         const color = maybe_color orelse continue;
-        var component_lanes: [4][interpreter_simd.lane_count]u32 = @splat(@splat(0));
+        var component_lanes: [4][simd.lane_count]u32 = @splat(@splat(0));
         for (0..4) |component| {
             const component_bit = @as(u4, 1) << @intCast(component);
             if ((output_components[location] & component_bit) != 0)
                 component_lanes[component] = @bitCast(outputs[location][component]);
         }
-        for (0..interpreter_simd.lane_count) |lane| {
-            const bit = interpreter_simd.laneBit(@intCast(lane));
+        for (0..simd.lane_count) |lane| {
+            const bit = simd.laneBit(@intCast(lane));
             if ((output_mask & bit) == 0)
                 continue;
             const color_offset = targetOffset(color, base_x + lane, y) orelse continue;

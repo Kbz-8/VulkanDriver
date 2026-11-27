@@ -1,7 +1,7 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 
-const Program = @import("../Program.zig");
+const Program = @import("../../Program.zig");
 const Runtime = @import("../Runtime.zig");
 
 const ir = shader_ir.ir;

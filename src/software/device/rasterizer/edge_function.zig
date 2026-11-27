@@ -6,7 +6,7 @@ const zm = base.zm;
 
 const common = @import("common.zig");
 const fragment = @import("../fragment/dispatcher.zig");
-const interpreter_simd = @import("../../interpreter/simd.zig");
+const simd = @import("../runtime/simd.zig");
 
 const Renderer = @import("../Renderer.zig");
 
@@ -60,7 +60,7 @@ pub fn initFillState(
     const pipeline_data = pipeline.interface.mode.graphics;
     const fragment_stage = pipeline.stages.getPtr(.fragment);
     const fragment_uses_derivatives = if (fragment_stage) |stage| stage.program.uses_derivatives else false;
-    const early_fragment_tests = if (fragment_stage) |stage| stage.early_fragment_tests else false;
+    const early_fragment_tests = if (fragment_stage) |stage| stage.program.execution_modes.early_fragment_tests else false;
 
     var worker_capacity = if (fragment_stage) |stage|
         stage.workerCount()
@@ -323,7 +323,7 @@ fn rasterizeTriangleInRectWave(
     const v0 = triangle.vertices[0];
     const v1 = triangle.vertices[1];
     const v2 = triangle.vertices[2];
-    const lane_count = interpreter_simd.lane_count;
+    const lane_count = simd.lane_count;
     const inv_area = 1.0 / triangle.area;
     const edge_dx = [3]f32{
         v2.position[1] - v1.position[1],
@@ -364,7 +364,7 @@ fn rasterizeTriangleInRectWave(
             var barycentrics: [lane_count][3]f32 = undefined;
             var depths: [lane_count]f32 = undefined;
             var early_applied: [lane_count]bool = undefined;
-            var mask: interpreter_simd.LaneMask = 0;
+            var mask: simd.LaneMask = 0;
 
             const coverage_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(worker.io, .real) else undefined;
             for (0..lane_count) |lane| {
@@ -385,7 +385,7 @@ fn rasterizeTriangleInRectWave(
                 barycentrics[lane] = weights;
                 const z = (weights[0] * v0.position[2]) + (weights[1] * v1.position[2]) + (weights[2] * v2.position[2]);
                 depths[lane] = biasedDepth(state, triangle, z);
-                mask |= interpreter_simd.laneBit(@intCast(lane));
+                mask |= simd.laneBit(@intCast(lane));
             }
             if (comptime base.config.soft_profile)
                 worker.coverage_ns += Renderer.profileElapsedNs(coverage_timer, worker.io);
@@ -395,7 +395,7 @@ fn rasterizeTriangleInRectWave(
 
             const depth_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(worker.io, .real) else undefined;
             for (0..lane_count) |lane| {
-                const bit = interpreter_simd.laneBit(@intCast(lane));
+                const bit = simd.laneBit(@intCast(lane));
                 if ((mask & bit) == 0)
                     continue;
                 const lane_x = x + @as(i32, @intCast(lane));
@@ -414,7 +414,7 @@ fn rasterizeTriangleInRectWave(
 
             const interpolation_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(worker.io, .real) else undefined;
             for (0..lane_count) |lane| {
-                const bit = interpreter_simd.laneBit(@intCast(lane));
+                const bit = simd.laneBit(@intCast(lane));
                 if ((mask & bit) == 0)
                     continue;
                 const lane_x = x + @as(i32, @intCast(lane));
@@ -440,7 +440,7 @@ fn rasterizeTriangleInRectWave(
                 var output_depths = depths;
                 const shader_depths: [lane_count]f32 = @bitCast(wave.depths);
                 for (0..lane_count) |lane| {
-                    const bit = interpreter_simd.laneBit(@intCast(lane));
+                    const bit = simd.laneBit(@intCast(lane));
                     if ((wave.depth_mask & bit) != 0)
                         output_depths[lane] = shader_depths[lane];
                 }
@@ -460,7 +460,7 @@ fn rasterizeTriangleInRectWave(
                 );
             } else {
                 for (0..lane_count) |lane| {
-                    const bit = interpreter_simd.laneBit(@intCast(lane));
+                    const bit = simd.laneBit(@intCast(lane));
                     if ((wave.returned_mask & bit) == 0)
                         continue;
                     const lane_x = x + @as(i32, @intCast(lane));
@@ -489,7 +489,7 @@ fn rasterizeTriangleInRectWave(
 }
 
 fn rasterizeTriangleInRectQuads(state: *const FillState, worker: *fragment.Worker, triangle: *const PreparedTriangle, bounds: common.PixelBounds) VkError!void {
-    const lane_count = interpreter_simd.lane_count;
+    const lane_count = simd.lane_count;
     const quads_per_wave = lane_count / 4;
 
     var y = bounds.min_y & ~@as(i32, 1);
@@ -500,8 +500,8 @@ fn rasterizeTriangleInRectQuads(state: *const FillState, worker: *fragment.Worke
         while (x <= bounds.max_x) : (x += 2 * quads_per_wave) {
             var invocations: [lane_count]fragment.WaveInvocation = undefined;
             var early_applied: [lane_count]bool = @splat(false);
-            var execution_mask: interpreter_simd.LaneMask = 0;
-            var observable_mask: interpreter_simd.LaneMask = 0;
+            var execution_mask: simd.LaneMask = 0;
+            var observable_mask: simd.LaneMask = 0;
 
             for (0..quads_per_wave) |quad_index| {
                 const quad_x = x + @as(i32, @intCast(quad_index * 2));
@@ -559,9 +559,9 @@ fn rasterizeTriangleInRectQuads(state: *const FillState, worker: *fragment.Worke
                 if (comptime base.config.soft_profile)
                     worker.interpolation_ns += Renderer.profileElapsedNs(interpolation_timer, worker.io);
 
-                const shift: interpreter_simd.Lane = @intCast(quad_index * 4);
-                execution_mask |= @as(interpreter_simd.LaneMask, 0b1111) << shift;
-                observable_mask |= @as(interpreter_simd.LaneMask, quad_mask) << shift;
+                const shift: simd.Lane = @intCast(quad_index * 4);
+                execution_mask |= @as(simd.LaneMask, 0b1111) << shift;
+                observable_mask |= @as(simd.LaneMask, quad_mask) << shift;
             }
 
             if (observable_mask == 0)
@@ -575,7 +575,7 @@ fn rasterizeTriangleInRectQuads(state: *const FillState, worker: *fragment.Worke
             const target_output_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(worker.io, .real) else undefined;
 
             for (0..lane_count) |lane| {
-                if (wave.returned_mask & interpreter_simd.laneBit(@intCast(lane)) == 0)
+                if (wave.returned_mask & simd.laneBit(@intCast(lane)) == 0)
                     continue;
 
                 const pixel_x = x + @as(i32, @intCast((lane / 4) * 2 + (lane & 1)));

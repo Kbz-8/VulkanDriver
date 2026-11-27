@@ -1,3 +1,6 @@
+//! Owned, backend-independent shader bytecode lowered from common IR.
+//! The source IR may be destroyed after compilation. Executors borrow the program.
+
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 const bc = @import("bytecode.zig");
@@ -33,7 +36,7 @@ pub const InterfaceBinding = struct {
     words: []const InterfaceWord = &.{},
 
     pub fn validLocation(self: InterfaceBinding) bool {
-        const shader_types = @import("../shader_types.zig");
+        const shader_types = @import("../../shader_types.zig");
         const location = switch (self.semantic) {
             .location => |location| location,
             else => return false,
@@ -103,6 +106,7 @@ const Self = @This();
 
 arena: std.heap.ArenaAllocator,
 stage: module_ir.Stage,
+execution_modes: module_ir.ExecutionModes = .{},
 uses_atomics: bool,
 uses_control_barriers: bool,
 uses_derivatives: bool = false,
@@ -115,6 +119,8 @@ descriptor_arrays: []const DescriptorArray,
 image_sampler_pairs: []const ImageSamplerPair,
 image_accesses: []const ImageAccess = &.{},
 code: []const bc.Instruction,
+/// Sorted instruction indices, one per lowered block. Synthetic programs may omit these.
+block_starts: []const u32 = &.{},
 edges: []const bc.Edge,
 copies: []const bc.Copy,
 branches: []const bc.Branch,
@@ -130,12 +136,16 @@ pub fn compile(backing_allocator: std.mem.Allocator, module: *const module_ir.Mo
     var arena = std.heap.ArenaAllocator.init(backing_allocator);
     errdefer arena.deinit();
 
-    var lowerer = try Lowerer.init(arena.allocator(), module);
-    try lowerer.lower(backing_allocator);
+    var scratch = std.heap.ArenaAllocator.init(backing_allocator);
+    defer scratch.deinit();
+    var lowerer = try Lowerer.init(arena.allocator(), scratch.allocator(), module);
+    try lowerer.lower();
+    const edges = try lowerer.resolveEdges();
 
     return .{
         .arena = arena,
         .stage = module.stage,
+        .execution_modes = module.execution_modes,
         .uses_atomics = module.properties.uses_atomics,
         .uses_control_barriers = module.properties.uses_control_barriers,
         .workgroup_memory_size = lowerer.workgroup_memory_size,
@@ -154,7 +164,8 @@ pub fn compile(backing_allocator: std.mem.Allocator, module: *const module_ir.Mo
             break :blk false;
         },
         .code = lowerer.code.items,
-        .edges = lowerer.edges.items,
+        .block_starts = lowerer.block_starts,
+        .edges = edges,
         .copies = lowerer.copies.items,
         .branches = lowerer.branches.items,
         .initializers = lowerer.initializers.items,
@@ -167,6 +178,20 @@ pub fn compile(backing_allocator: std.mem.Allocator, module: *const module_ir.Mo
 pub fn deinit(self: *Self) void {
     self.arena.deinit();
     self.* = undefined;
+}
+
+pub const ResolvedEdge = struct {
+    target_pc: u32,
+    copies: []const bc.Copy,
+};
+
+/// Resolve an edge index from `jump_edge` or a `Branch` and check its table ranges.
+pub fn resolveEdge(self: *const Self, index: u32) ?ResolvedEdge {
+    if (index >= self.edges.len) return null;
+    const edge = self.edges[index];
+    const end = std.math.add(usize, edge.first_copy, edge.copy_count) catch return null;
+    if (edge.target_pc >= self.code.len or end > self.copies.len) return null;
+    return .{ .target_pc = edge.target_pc, .copies = self.copies[edge.first_copy..end] };
 }
 
 pub fn interfaceBinding(self: *const Self, variable: ids.InterfaceVariableId) ?InterfaceBinding {
@@ -189,8 +214,75 @@ pub fn workgroupBinding(self: *const Self, variable: ids.WorkgroupVariableId) ?W
     return self.workgroup_variables[variable.index()];
 }
 
+/// Whether the Soft stage dispatchers can supply and consume this interface.
+pub fn hasCompatibleInterface(self: *const Self) bool {
+    const stage = self.stage;
+    var has_position = false;
+    for (self.interfaces) |optional_binding| {
+        const binding = optional_binding orelse continue;
+        if (binding.span.kind == .mixed and binding.semantic != .location)
+            return false;
+        switch (binding.semantic) {
+            .location => {
+                if (stage == .compute or !binding.validLocation())
+                    return false;
+            },
+            .builtin => |builtin| switch (stage) {
+                .vertex => switch (builtin) {
+                    .vertex_index, .instance_index => if (binding.direction != .input or binding.span.components != 1 or
+                        (binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer)) return false,
+                    .position => {
+                        if (binding.direction != .output or binding.span.kind != .floating or binding.span.components != 4)
+                            return false;
+                        has_position = true;
+                    },
+                    .point_size => if (binding.direction != .output or binding.span.kind != .floating or binding.span.components != 1)
+                        return false,
+                    else => return false,
+                },
+                .compute => switch (builtin) {
+                    .device_index => return true,
+                    .global_invocation_id,
+                    .local_invocation_id,
+                    .workgroup_id,
+                    .num_workgroups,
+                    .workgroup_size,
+                    => if (binding.direction != .input or binding.span.kind != .unsigned_integer or binding.span.components != 3)
+                        return false,
+                    .local_invocation_index => if (binding.direction != .input or binding.span.kind != .unsigned_integer or binding.span.components != 1)
+                        return false,
+                    else => return false,
+                },
+                .fragment => switch (builtin) {
+                    .frag_coord => if (binding.direction != .input or binding.span.kind != .floating or binding.span.components != 4)
+                        return false,
+                    .front_facing => if (binding.direction != .input or binding.span.kind != .boolean or binding.span.components != 1)
+                        return false,
+                    .point_coord => if (binding.direction != .input or binding.span.kind != .floating or binding.span.components != 2)
+                        return false,
+                    .sample_id => if (binding.direction != .input or binding.span.components != 1 or
+                        (binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer)) return false,
+                    .frag_depth => if (binding.direction != .output or binding.span.kind != .floating or binding.span.components != 1)
+                        return false,
+                    .sample_mask => if (binding.span.components != 1 or (binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer))
+                        return false,
+                    else => return false,
+                },
+            },
+        }
+    }
+    return stage != .vertex or has_position;
+}
+
 const Lowerer = struct {
+    const PendingEdge = struct {
+        target: ids.BlockId,
+        first_copy: u32,
+        copy_count: u16,
+    };
+
     allocator: std.mem.Allocator,
+    scratch_allocator: std.mem.Allocator,
     module: *const module_ir.Module,
     function: *const module_ir.Function,
     entry_block: ids.BlockId,
@@ -199,6 +291,7 @@ const Lowerer = struct {
     resources: []?ResourceBinding,
     workgroup_variables: []?WorkgroupBinding,
     block_pcs: []?u32,
+    block_starts: []u32,
     register_count: usize = 0,
     scratch_count: usize = 0,
     entry_pc: u32 = 0,
@@ -208,12 +301,12 @@ const Lowerer = struct {
     image_sampler_pairs: std.ArrayList(ImageSamplerPair) = .empty,
     image_accesses: std.ArrayList(ImageAccess) = .empty,
     code: std.ArrayList(bc.Instruction) = .empty,
-    edges: std.ArrayList(bc.Edge) = .empty,
+    edges: std.ArrayList(PendingEdge) = .empty,
     copies: std.ArrayList(bc.Copy) = .empty,
     branches: std.ArrayList(bc.Branch) = .empty,
     initializers: std.ArrayList(RegisterInit) = .empty,
 
-    fn init(allocator: std.mem.Allocator, module: *const module_ir.Module) !Lowerer {
+    fn init(allocator: std.mem.Allocator, scratch_allocator: std.mem.Allocator, module: *const module_ir.Module) !Lowerer {
         const entry_id = module.entry_point orelse return CompileError.InvalidControlFlow;
         const function = module.functions.get(entry_id) orelse return CompileError.InvalidControlFlow;
         const entry_block = function.entry_block orelse return CompileError.InvalidControlFlow;
@@ -221,7 +314,7 @@ const Lowerer = struct {
         if (function.parameters.items.len != 0)
             return CompileError.UnsupportedOperation;
 
-        const values = try allocator.alloc(?bc.Span, module.values.entries.items.len);
+        const values = try scratch_allocator.alloc(?bc.Span, module.values.entries.items.len);
         @memset(values, null);
 
         const interfaces = try allocator.alloc(?InterfaceBinding, module.interface_variables.entries.items.len);
@@ -252,11 +345,12 @@ const Lowerer = struct {
             workgroup_memory_size = std.math.add(usize, workgroup_memory_size, byte_size) catch return CompileError.TooMuchWorkgroupMemory;
         }
 
-        const block_pcs = try allocator.alloc(?u32, module.blocks.entries.items.len);
+        const block_pcs = try scratch_allocator.alloc(?u32, module.blocks.entries.items.len);
         @memset(block_pcs, null);
 
         return .{
             .allocator = allocator,
+            .scratch_allocator = scratch_allocator,
             .module = module,
             .function = function,
             .entry_block = entry_block,
@@ -266,13 +360,12 @@ const Lowerer = struct {
             .workgroup_variables = workgroup_variables,
             .workgroup_memory_size = workgroup_memory_size,
             .block_pcs = block_pcs,
+            .block_starts = try allocator.alloc(u32, function.blocks.items.len),
         };
     }
 
-    fn lower(self: *Lowerer, scratch_allocator: std.mem.Allocator) !void {
-        var liveness_arena = std.heap.ArenaAllocator.init(scratch_allocator);
-        defer liveness_arena.deinit();
-        const live = try ValueLiveness.compute(liveness_arena.allocator(), self.module, self.function);
+    fn lower(self: *Lowerer) !void {
+        const live = try ValueLiveness.compute(self.scratch_allocator, self.module, self.function);
         for (self.module.values.entries.items, 0..) |entry, index| {
             const value = entry orelse continue;
             if (!live[index]) continue;
@@ -294,12 +387,13 @@ const Lowerer = struct {
                 },
             };
         }
-        self.register_count = try RegisterAllocator.run(liveness_arena.allocator(), self.module, self.function, self.values, self.register_count);
+        self.register_count = try RegisterAllocator.run(self.scratch_allocator, self.module, self.function, self.values, self.register_count);
         try self.initializeConstants();
 
-        for (self.function.blocks.items) |block_id| {
+        for (self.function.blocks.items, self.block_starts) |block_id, *start| {
             const block = self.module.blocks.get(block_id) orelse return CompileError.InvalidControlFlow;
-            self.block_pcs[block_id.index()] = try u32Index(self.code.items.len);
+            start.* = try u32Index(self.code.items.len);
+            self.block_pcs[block_id.index()] = start.*;
             for (block.instructions.items) |instruction_id| {
                 const instruction = self.module.instructions.get(instruction_id) orelse return CompileError.InvalidOperation;
                 if (!instruction.operation.hasSideEffects()) {
@@ -311,13 +405,19 @@ const Lowerer = struct {
             try self.lowerTerminator(block.terminator orelse return CompileError.InvalidControlFlow);
         }
 
-        for (self.edges.items) |*edge| {
-            if (edge.target_block >= self.block_pcs.len)
-                return CompileError.InvalidControlFlow;
-
-            edge.target_pc = self.block_pcs[edge.target_block] orelse return CompileError.InvalidControlFlow;
-        }
         self.entry_pc = self.block_pcs[self.entry_block.index()] orelse return CompileError.InvalidControlFlow;
+    }
+
+    fn resolveEdges(self: *const Lowerer) ![]const bc.Edge {
+        const edges = try self.allocator.alloc(bc.Edge, self.edges.items.len);
+        for (self.edges.items, edges) |pending, *edge| {
+            edge.* = .{
+                .target_pc = self.block_pcs[pending.target.index()] orelse return CompileError.InvalidControlFlow,
+                .first_copy = pending.first_copy,
+                .copy_count = pending.copy_count,
+            };
+        }
+        return edges;
     }
 
     fn interfaceWords(self: *Lowerer, type_id: ids.TypeId, location: u32, component: u8) ![]const InterfaceWord {
@@ -1322,8 +1422,8 @@ const Lowerer = struct {
             return CompileError.TooManyInstructions;
 
         const index = try u32Index(self.edges.items.len);
-        try self.edges.append(self.allocator, .{
-            .target_block = @backingInt(edge.target),
+        try self.edges.append(self.scratch_allocator, .{
+            .target = edge.target,
             .first_copy = first,
             .copy_count = @intCast(copy_count),
         });

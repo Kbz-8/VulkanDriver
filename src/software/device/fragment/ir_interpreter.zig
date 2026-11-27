@@ -6,9 +6,9 @@ const shader_ir = @import("shader_ir");
 
 const ExecutionDevice = @import("../Device.zig");
 const Renderer = @import("../Renderer.zig");
-const Program = @import("../../interpreter/Program.zig");
-const Runtime = @import("../../interpreter/Runtime.zig");
-const Shader = @import("../../interpreter/Shader.zig");
+const Program = @import("../runtime/Program.zig");
+const Runtime = @import("../runtime/interpreter/Runtime.zig");
+const Shader = @import("../runtime/interpreter/Shader.zig");
 const SoftBufferView = @import("../../SoftBufferView.zig");
 const SoftImageView = @import("../../SoftImageView.zig");
 const SoftSampler = @import("../../SoftSampler.zig");

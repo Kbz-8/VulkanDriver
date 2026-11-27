@@ -1,8 +1,8 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 
-const bc = @import("../bytecode.zig");
-const Program = @import("../Program.zig");
+const bc = @import("../../bytecode.zig");
+const Program = @import("../../Program.zig");
 const Runtime = @import("../Runtime.zig");
 const copyWords = @import("slot_helpers.zig").copyWords;
 const expectWords = @import("slot_helpers.zig").expectWords;
@@ -717,9 +717,9 @@ test "[interpreter] derivatives park early arrivals until nonuniform branch arms
     program.stage = .fragment;
     program.branches = &.{.{ .true_edge = 0, .false_edge = 1 }};
     program.edges = &.{
-        .{ .target_block = 1, .target_pc = 1, .first_copy = 0, .copy_count = 0 },
-        .{ .target_block = 2, .target_pc = 3, .first_copy = 0, .copy_count = 0 },
-        .{ .target_block = 3, .target_pc = 6, .first_copy = 0, .copy_count = 0 },
+        .{ .target_pc = 1, .first_copy = 0, .copy_count = 0 },
+        .{ .target_pc = 3, .first_copy = 0, .copy_count = 0 },
+        .{ .target_pc = 6, .first_copy = 0, .copy_count = 0 },
     };
     var runtime = try Runtime.init(std.testing.allocator, &program);
     defer runtime.deinit();
@@ -769,7 +769,7 @@ test "[interpreter] parked derivatives reject terminated or incompatible peers a
     var program = bytecodeProgram(&code, 2);
     defer program.deinit();
     program.stage = .fragment;
-    program.edges = &.{.{ .target_block = 1, .target_pc = 1, .first_copy = 0, .copy_count = 0 }};
+    program.edges = &.{.{ .target_pc = 1, .first_copy = 0, .copy_count = 0 }};
     var runtime = try Runtime.init(std.testing.allocator, &program);
     defer runtime.deinit();
     for ([_]bc.Opcode{ .fwidth, .fwidth_coarse, .fwidth_fine, .d_pdx, .d_pdx_coarse, .d_pdy }) |opcode| {

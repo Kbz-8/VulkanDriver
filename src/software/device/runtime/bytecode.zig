@@ -1,5 +1,6 @@
 const std = @import("std");
 
+/// One scalar word. Values narrower than 64 bits are stored in the low bits.
 pub const Slot = u64;
 
 pub const Register = enum(u16) {
@@ -27,7 +28,8 @@ pub const Span = struct {
     }
 };
 
-/// Native-endian internal bytecode. It is not a serialized or stable ABI
+/// Native-endian internal bytecode, shared by the interpreter and code generators.
+/// It is not a serialized format or a stable ABI.
 pub const Instruction = extern struct {
     opcode: Opcode,
     components: u8 = 1,
@@ -206,9 +208,10 @@ pub const Copy = struct {
     scratch_base: Register,
 };
 
+/// Before transferring control, read all copy sources, then write all destinations.
 pub const Edge = struct {
-    target_block: u32,
-    target_pc: u32 = 0,
+    /// Instruction index of the destination block; no shader IR IDs are needed.
+    target_pc: u32,
     first_copy: u32,
     copy_count: u16,
 };
