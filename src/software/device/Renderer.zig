@@ -17,7 +17,7 @@ const SoftRenderPass = @import("../SoftRenderPass.zig");
 const SoftSampler = @import("../SoftSampler.zig");
 
 const rasterizer = @import("rasterizer.zig");
-const vertex_dispatcher = @import("vertex/dispatcher.zig");
+const vertex_dispatcher = @import("vertex.zig");
 
 const VkError = base.VkError;
 const F32x4 = zm.F32x4;

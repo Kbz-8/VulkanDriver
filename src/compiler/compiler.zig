@@ -9,7 +9,7 @@
 //! transformers.
 
 pub const ir = @import("ir/ir.zig");
-pub const spirv = @import("spirv/root.zig");
+pub const spirv = @import("spirv/frontend.zig");
 
 test {
     _ = ir;

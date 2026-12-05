@@ -3,7 +3,7 @@ const base = @import("base");
 
 const common = @import("common.zig");
 const edge_function = @import("edge_function.zig");
-const fragment = @import("../fragment/dispatcher.zig");
+const fragment = @import("../fragment.zig");
 
 const Renderer = @import("../Renderer.zig");
 const VkError = base.VkError;

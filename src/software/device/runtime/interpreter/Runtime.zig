@@ -8,7 +8,6 @@ const bc = @import("../bytecode.zig");
 const Program = @import("../Program.zig");
 const RegisterFile = @import("../RegisterFile.zig");
 const execution = @import("../execution.zig");
-const jit = @import("../jit/jit.zig");
 const simd = @import("../simd.zig");
 const SoftImage = @import("../../../SoftImage.zig");
 const SoftImageView = @import("../../../SoftImageView.zig");
@@ -152,8 +151,6 @@ const Self = @This();
 pub const LaneView = RegisterFile.LaneView;
 
 register_file: RegisterFile,
-/// Borrowed from the shader that owns the Program this runtime was initialized with.
-native_entry: if (jit.enabled) ?jit.Entry else void = if (jit.enabled) null else {},
 registers: LaneView,
 scratch: LaneView,
 pcs: [lane_count]usize = @splat(0),
@@ -265,8 +262,6 @@ pub fn runWave(self: *Self, program: *const Program, options: RunOptions) Runtim
         .running, .completed => return RuntimeError.InvalidResume,
     }
 
-    if (comptime jit.enabled) self.tryRunNative(options.max_steps);
-
     while (self.active_mask != 0) {
         if (self.steps >= options.max_steps)
             return RuntimeError.StepLimitExceeded;
@@ -343,18 +338,21 @@ pub fn runWave(self: *Self, program: *const Program, options: RunOptions) Runtim
     };
 }
 
-fn tryRunNative(self: *Self, max_steps: usize) void {
-    const entry = self.native_entry orelse return;
-    // A short budget must still stop at the same instruction and leave the
-    // same partial state as the interpreter. Native kernels never suspend.
-    if (self.steps != 0 or self.active_mask == 0 or entry.steps > max_steps) return;
+/// A backend that executes an entire wave cannot resume a suspended interpreter wave.
+pub fn freshWaveMask(self: *const Self) ?LaneMask {
+    return if (self.state == .ready) self.active_mask else null;
+}
 
-    entry.run(&self.register_file, self.active_mask);
-    self.setGroupPcs(self.active_mask, entry.steps);
-    self.steps = entry.steps;
-    self.lane_steps = entry.steps * @popCount(self.active_mask);
-    self.returned_mask = self.active_mask;
+/// Record the outcome after another backend has executed a fresh straight-line wave.
+pub fn finishStraightLineWave(self: *Self, steps: usize) WaveResult {
+    const mask = self.freshWaveMask().?;
+    if (mask != 0) self.setGroupPcs(mask, self.pcs[@ctz(mask)] + steps);
+    self.steps = steps;
+    self.lane_steps = steps * @popCount(mask);
+    self.returned_mask = mask;
     self.active_mask = 0;
+    self.state = .completed;
+    return .{ .returned_mask = mask, .discarded_mask = 0, .barrier_mask = 0 };
 }
 
 fn nextExecutionGroup(self: *const Self, program: *const Program) RuntimeError!struct { pc: usize, mask: LaneMask } {

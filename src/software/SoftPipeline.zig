@@ -18,7 +18,7 @@ pub const InputAttachmentSnapshot = struct {
 };
 
 const SoftInstance = @import("SoftInstance.zig");
-const InterpreterShader = @import("device/runtime/interpreter/Shader.zig");
+const Shader = @import("device/runtime/Shader.zig");
 
 const Self = @This();
 pub const Interface = base.Pipeline;
@@ -36,7 +36,7 @@ pub const FragmentInterpolation = struct {
 
 interface: Interface,
 runtimes_allocator: std.heap.ArenaAllocator,
-stages: std.EnumMap(Stages, InterpreterShader),
+stages: std.EnumMap(Stages, Shader),
 fragment_interpolation: [shader_types.max_output_locations][4]FragmentInterpolation = @splat(@splat(.{})),
 
 pub fn createCompute(device: *base.Device, allocator: std.mem.Allocator, cache: ?*base.PipelineCache, info: *const vk.ComputePipelineCreateInfo) VkError!*Self {
@@ -53,17 +53,17 @@ pub fn createCompute(device: *base.Device, allocator: std.mem.Allocator, cache: 
     self.* = .{
         .interface = interface,
         .runtimes_allocator = .init(device.device_allocator.allocator()),
-        .stages = std.EnumMap(Stages, InterpreterShader).init(.{}),
+        .stages = .init(.{}),
     };
     initialized = true;
     const runtimes_count = runtimeCount(device);
 
-    self.stages.put(.compute, try InterpreterShader.compile(
+    self.stages.put(.compute, try Shader.compile(
         self.runtimes_allocator.allocator(),
         &self.interface.common_stages[0].module,
         runtimes_count,
     ));
-    std.log.scoped(.ComputePipeline).debug("Created {d} IR runtimes for compute stage", .{runtimes_count});
+    std.log.scoped(.ComputePipeline).debug("Created {d} shader runtimes for compute stage", .{runtimes_count});
     return self;
 }
 
@@ -81,7 +81,7 @@ pub fn createGraphics(device: *base.Device, allocator: std.mem.Allocator, cache:
     self.* = .{
         .interface = interface,
         .runtimes_allocator = .init(device.device_allocator.allocator()),
-        .stages = std.EnumMap(Stages, InterpreterShader).init(.{}),
+        .stages = .init(.{}),
     };
     initialized = true;
     const runtimes_count = runtimeCount(device);
@@ -101,14 +101,14 @@ pub fn createGraphics(device: *base.Device, allocator: std.mem.Allocator, cache:
 
             std.log.scoped(.GraphicsPipeline).debug("Compiling {t} shader...", .{driver_stage});
 
-            const shader = try InterpreterShader.compile(
+            const shader = try Shader.compile(
                 self.runtimes_allocator.allocator(),
                 &self.interface.common_stages[stage_index].module,
                 runtimes_count,
             );
             self.stages.put(driver_stage, shader);
 
-            std.log.scoped(.GraphicsPipeline).debug("Created {d} IR runtimes for {t} stage", .{ runtimes_count, driver_stage });
+            std.log.scoped(.GraphicsPipeline).debug("Created {d} shader runtimes for {t} stage", .{ runtimes_count, driver_stage });
         }
     } else {
         return VkError.ValidationFailed;

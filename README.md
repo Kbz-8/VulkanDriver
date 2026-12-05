@@ -32,8 +32,6 @@ If thou art truly determined:
 zig build soft --release=[fast|safe|small]
 ```
 
-Enable the experimental ZasmJit backend with `zig build soft -Dsoft-jit=true`. Unsupported shaders still run on the interpreter. See the [Soft runtime notes](src/software/device/runtime/README.md) for the current native subset.
-
 And should thou seek additional build options with:
 
 ```

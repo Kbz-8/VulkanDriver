@@ -5,7 +5,7 @@ const shader_types = @import("../../shader_types.zig");
 const zm = base.zm;
 
 const common = @import("common.zig");
-const fragment = @import("../fragment/dispatcher.zig");
+const fragment = @import("../fragment.zig");
 const simd = @import("../runtime/simd.zig");
 
 const Renderer = @import("../Renderer.zig");

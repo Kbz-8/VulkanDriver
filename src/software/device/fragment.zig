@@ -1,22 +1,102 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const base = @import("base");
-const shader_types = @import("../../shader_types.zig");
+const shader_types = @import("../shader_types.zig");
 const shader_ir = @import("shader_ir");
 
-const ExecutionDevice = @import("../Device.zig");
-const Renderer = @import("../Renderer.zig");
-const Program = @import("../runtime/Program.zig");
-const Runtime = @import("../runtime/interpreter/Runtime.zig");
-const Shader = @import("../runtime/interpreter/Shader.zig");
-const SoftBufferView = @import("../../SoftBufferView.zig");
-const SoftImageView = @import("../../SoftImageView.zig");
-const SoftSampler = @import("../../SoftSampler.zig");
-const common = @import("dispatcher.zig");
-const rasterizer_common = @import("../rasterizer/common.zig");
+const ExecutionDevice = @import("Device.zig");
+const Renderer = @import("Renderer.zig");
+const Program = @import("runtime/Program.zig");
+const RegisterFile = @import("runtime/RegisterFile.zig");
+const Shader = @import("runtime/Shader.zig");
+const simd = @import("runtime/simd.zig");
+const SoftBufferView = @import("../SoftBufferView.zig");
+const SoftImageView = @import("../SoftImageView.zig");
+const SoftSampler = @import("../SoftSampler.zig");
+const rasterizer_common = @import("rasterizer/common.zig");
 const VkError = base.VkError;
-const RuntimeError = common.RuntimeError;
+const zm = base.zm;
 const InterfaceVariableId = shader_ir.ir.id.InterfaceVariableId;
+
+pub const RuntimeError = error{
+    InvalidShader,
+    OutOfMemory,
+    OutOfBounds,
+    Unknown,
+    Killed,
+};
+pub const InvocationResult = struct {
+    outputs: [shader_types.max_output_locations][@sizeOf(zm.F32x4)]u8,
+    depth: ?f32,
+    sample_mask: ?vk.SampleMask,
+};
+
+pub const FragmentInputs = rasterizer_common.FragmentInputs;
+
+pub const DerivativeInputs = struct {
+    quad_inputs: ?[4]FragmentInputs = null,
+    quad_positions: ?[4]zm.F32x4 = null,
+    quad_point_coords: ?[4]@Vector(2, f32) = null,
+    quad_lane: u2 = 0,
+};
+
+pub fn quadPositions(position: zm.F32x4) [4]zm.F32x4 {
+    const x: i32 = @intFromFloat(@floor(position[0]));
+    const y: i32 = @intFromFloat(@floor(position[1]));
+    var positions: [4]zm.F32x4 = undefined;
+    for (&positions, 0..) |*helper, lane| {
+        helper.* = position;
+        helper.*[0] = @as(f32, @floatFromInt((x & ~@as(i32, 1)) + @as(i32, @intCast(lane & 1)))) + (position[0] - @floor(position[0]));
+        helper.*[1] = @as(f32, @floatFromInt((y & ~@as(i32, 1)) + @as(i32, @intCast(lane >> 1)))) + (position[1] - @floor(position[1]));
+    }
+    return positions;
+}
+
+pub fn quadLane(position: zm.F32x4) u2 {
+    const x: i32 = @intFromFloat(@floor(position[0]));
+    const y: i32 = @intFromFloat(@floor(position[1]));
+    return @intCast((x & 1) | ((y & 1) << 1));
+}
+
+pub fn constantQuadHelpers(worker: *const Worker, position: zm.F32x4, inputs: FragmentInputs) ?DerivativeInputs {
+    if (worker.program.uses_derivatives) {
+        return .{
+            .quad_inputs = @splat(inputs),
+            .quad_positions = quadPositions(position),
+            .quad_lane = quadLane(position),
+        };
+    }
+    return null;
+}
+
+pub fn pointQuadHelpers(worker: *const Worker, position: zm.F32x4, inputs: FragmentInputs, point_min: @Vector(2, f32), point_size: f32) ?DerivativeInputs {
+    var helpers = constantQuadHelpers(worker, position, inputs) orelse return null;
+    var point_coords: [4]@Vector(2, f32) = undefined;
+
+    for (&point_coords, helpers.quad_positions.?) |*point_coord, helper_position| {
+        point_coord.* = .{
+            (helper_position[0] - point_min[0]) / point_size,
+            (helper_position[1] - point_min[1]) / point_size,
+        };
+    }
+    helpers.quad_point_coords = point_coords;
+
+    return helpers;
+}
+
+pub fn usesSampleId(program: *const Program) bool {
+    for (program.interfaces) |optional_binding| {
+        const binding = optional_binding orelse continue;
+        if (binding.direction != .input)
+            continue;
+
+        switch (binding.semantic) {
+            .builtin => |builtin| if (builtin == .sample_id) return true,
+            else => {},
+        }
+    }
+    return false;
+}
 
 pub fn prepareDraw(allocator: std.mem.Allocator, draw_call: *Renderer.DrawCall) VkError!void {
     const state = draw_call.renderer.state;
@@ -139,8 +219,8 @@ pub fn acquireWorker(draw_call: *Renderer.DrawCall, batch_id: usize) VkError!Wor
 }
 
 pub const WaveInvocation = struct {
-    position: base.zm.F32x4,
-    inputs: common.FragmentInputs,
+    position: zm.F32x4,
+    inputs: FragmentInputs,
     sample_id: u32 = 0,
     sample_mask: vk.SampleMask = 1,
     front_face: bool = true,
@@ -150,51 +230,51 @@ pub const WaveInvocation = struct {
 pub const WaveResult = struct {
     outputs: rasterizer_common.FragmentWaveOutputs,
     output_components: [shader_types.max_output_locations]u4,
-    depths: @Vector(Runtime.lane_count, f32),
-    depth_mask: Runtime.LaneMask,
-    sample_masks: @Vector(Runtime.lane_count, u32),
+    depths: @Vector(simd.lane_count, f32),
+    depth_mask: simd.LaneMask,
+    sample_masks: @Vector(simd.lane_count, u32),
     sample_mask_written: bool,
-    returned_mask: Runtime.LaneMask,
-    discarded_mask: Runtime.LaneMask,
+    returned_mask: simd.LaneMask,
+    discarded_mask: simd.LaneMask,
 
-    pub fn laneResult(self: *const WaveResult, lane: usize) common.InvocationResult {
+    pub fn laneResult(self: *const WaveResult, lane: usize) InvocationResult {
         var result = emptyInvocationResult();
         for (0..shader_types.max_output_locations) |location| {
             for (0..4) |component| {
                 const component_bit = @as(u4, 1) << @intCast(component);
                 if ((self.output_components[location] & component_bit) == 0)
                     continue;
-                const component_lanes: [Runtime.lane_count]u32 = @bitCast(self.outputs[location][component]);
+                const component_lanes: [simd.lane_count]u32 = @bitCast(self.outputs[location][component]);
                 const word = component_lanes[lane];
                 const offset = component * @sizeOf(u32);
                 @memcpy(result.outputs[location][offset..][0..@sizeOf(u32)], std.mem.asBytes(&word));
             }
         }
-        const bit = @as(Runtime.LaneMask, 1) << @intCast(lane);
+        const bit = @as(simd.LaneMask, 1) << @intCast(lane);
         if ((self.depth_mask & bit) != 0) {
-            const depth_lanes: [Runtime.lane_count]f32 = @bitCast(self.depths);
+            const depth_lanes: [simd.lane_count]f32 = @bitCast(self.depths);
             result.depth = depth_lanes[lane];
         }
         if (self.sample_mask_written) {
-            const sample_masks: [Runtime.lane_count]u32 = @bitCast(self.sample_masks);
+            const sample_masks: [simd.lane_count]u32 = @bitCast(self.sample_masks);
             result.sample_mask = sample_masks[lane];
         }
         return result;
     }
 };
 
-pub fn shaderWave(worker: *Worker, invocations: *const [Runtime.lane_count]WaveInvocation, mask: Runtime.LaneMask) RuntimeError!WaveResult {
+pub fn shaderWave(worker: *Worker, invocations: *const [simd.lane_count]WaveInvocation, mask: simd.LaneMask) RuntimeError!WaveResult {
     return shaderWaveMasked(worker, invocations, mask, mask);
 }
 
-pub fn shaderWaveMasked(worker: *Worker, invocations: *const [Runtime.lane_count]WaveInvocation, execution_mask: Runtime.LaneMask, mask: Runtime.LaneMask) RuntimeError!WaveResult {
+pub fn shaderWaveMasked(worker: *Worker, invocations: *const [simd.lane_count]WaveInvocation, execution_mask: simd.LaneMask, mask: simd.LaneMask) RuntimeError!WaveResult {
     const draw_call = worker.draw_call;
     const state = draw_call.renderer.state;
     const program = worker.program;
     if (program.uses_atomics and @popCount(mask) > 1) {
         var result = std.mem.zeroes(WaveResult);
-        for (0..Runtime.lane_count) |lane| {
-            const bit = @as(Runtime.LaneMask, 1) << @intCast(lane);
+        for (0..simd.lane_count) |lane| {
+            const bit = @as(simd.LaneMask, 1) << @intCast(lane);
             if ((mask & bit) == 0)
                 continue;
 
@@ -209,8 +289,8 @@ pub fn shaderWaveMasked(worker: *Worker, invocations: *const [Runtime.lane_count
                     if ((single.output_components[location] & component_bit) == 0)
                         continue;
 
-                    var component_lanes: [Runtime.lane_count]u32 = @bitCast(result.outputs[location][component]);
-                    const single_lanes: [Runtime.lane_count]u32 = @bitCast(single.outputs[location][component]);
+                    var component_lanes: [simd.lane_count]u32 = @bitCast(result.outputs[location][component]);
+                    const single_lanes: [simd.lane_count]u32 = @bitCast(single.outputs[location][component]);
 
                     component_lanes[lane] = single_lanes[lane];
                     result.outputs[location][component] = @bitCast(component_lanes);
@@ -219,15 +299,15 @@ pub fn shaderWaveMasked(worker: *Worker, invocations: *const [Runtime.lane_count
             }
 
             if ((single.depth_mask & bit) != 0) {
-                var depth_lanes: [Runtime.lane_count]f32 = @bitCast(result.depths);
-                const single_depths: [Runtime.lane_count]f32 = @bitCast(single.depths);
+                var depth_lanes: [simd.lane_count]f32 = @bitCast(result.depths);
+                const single_depths: [simd.lane_count]f32 = @bitCast(single.depths);
                 depth_lanes[lane] = single_depths[lane];
                 result.depths = @bitCast(depth_lanes);
             }
 
             if (single.sample_mask_written) {
-                var sample_masks: [Runtime.lane_count]u32 = @bitCast(result.sample_masks);
-                const single_sample_masks: [Runtime.lane_count]u32 = @bitCast(single.sample_masks);
+                var sample_masks: [simd.lane_count]u32 = @bitCast(result.sample_masks);
+                const single_sample_masks: [simd.lane_count]u32 = @bitCast(single.sample_masks);
                 sample_masks[lane] = single_sample_masks[lane];
                 result.sample_masks = @bitCast(sample_masks);
                 result.sample_mask_written = true;
@@ -259,16 +339,16 @@ pub fn shaderWaveMasked(worker: *Worker, invocations: *const [Runtime.lane_count
         words[0]
     else
         std.math.maxInt(vk.SampleMask);
-    for (0..Runtime.lane_count) |lane| {
-        const bit = @as(Runtime.LaneMask, 1) << @intCast(lane);
+    for (0..simd.lane_count) |lane| {
+        const bit = @as(simd.LaneMask, 1) << @intCast(lane);
         if ((execution_mask & bit) != 0)
-            try writeInputsLane(program, runtime, lane, invocations[lane].position, invocations[lane].inputs, invocations[lane].sample_id, invocations[lane].sample_mask & pipeline_mask, invocations[lane].front_face, invocations[lane].point_coord);
+            try writeInputsLane(program, &runtime.register_file, lane, invocations[lane].position, invocations[lane].inputs, invocations[lane].sample_id, invocations[lane].sample_mask & pipeline_mask, invocations[lane].front_face, invocations[lane].point_coord);
     }
     if (comptime base.config.soft_profile)
         worker.input_ns += Renderer.profileElapsedNs(input_timer, worker.io);
 
     const shader_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(worker.io, .real) else undefined;
-    const outcome = runtime.runWave(program, .{
+    const outcome = worker.slot.runWave(program, .{
         .resource_buffers = resources.buffers,
         .resource_texel_buffers = worker.resource_texel_buffers,
         .resource_images = resources.images,
@@ -283,14 +363,14 @@ pub fn shaderWaveMasked(worker: *Worker, invocations: *const [Runtime.lane_count
         worker.instructions += runtime.executedSteps();
         worker.fast_path_instructions += runtime.fastPathExecutedSteps();
         worker.waves += 1;
-        if (mask == Runtime.full_lane_mask)
+        if (mask == simd.full_lane_mask)
             worker.full_waves += 1;
     }
     if (outcome.barrier_mask != 0)
         return RuntimeError.InvalidShader;
 
     const output_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(worker.io, .real) else undefined;
-    const results = try readOutputsWave(program, runtime);
+    const results = try readOutputsWave(program, &runtime.register_file);
     if (comptime base.config.soft_profile)
         worker.output_ns += Renderer.profileElapsedNs(output_timer, worker.io);
 
@@ -308,17 +388,17 @@ pub fn shaderWaveMasked(worker: *Worker, invocations: *const [Runtime.lane_count
 
 pub fn shaderInvocation(
     worker: *Worker,
-    position: base.zm.F32x4,
+    position: zm.F32x4,
     point_coord: ?@Vector(2, f32),
     sample_id: ?u32,
     coverage_mask: vk.SampleMask,
     front_face: bool,
-    inputs: common.FragmentInputs,
-    derivative_inputs: ?common.DerivativeInputs,
-) RuntimeError!common.InvocationResult {
-    var invocations: [Runtime.lane_count]WaveInvocation = undefined;
+    inputs: FragmentInputs,
+    derivative_inputs: ?DerivativeInputs,
+) RuntimeError!InvocationResult {
+    var invocations: [simd.lane_count]WaveInvocation = undefined;
     var lane: u2 = 0;
-    var execution_mask: Runtime.LaneMask = 1;
+    var execution_mask: simd.LaneMask = 1;
 
     if (worker.program.uses_derivatives) {
         const helpers = derivative_inputs orelse return RuntimeError.InvalidShader;
@@ -351,7 +431,7 @@ pub fn shaderInvocation(
         .point_coord = point_coord orelse @splat(0.0),
     };
 
-    const observable_mask = @as(Runtime.LaneMask, 1) << lane;
+    const observable_mask = @as(simd.LaneMask, 1) << lane;
     const result = try shaderWaveMasked(worker, &invocations, execution_mask, observable_mask);
 
     if ((result.discarded_mask & observable_mask) != 0)
@@ -365,10 +445,10 @@ pub fn shaderInvocation(
 
 fn writeInputsLane(
     program: *const Program,
-    runtime: *Runtime,
+    registers: *RegisterFile,
     lane: usize,
-    position: base.zm.F32x4,
-    inputs: common.FragmentInputs,
+    position: zm.F32x4,
+    inputs: FragmentInputs,
     sample_id: u32,
     sample_mask: vk.SampleMask,
     front_face: bool,
@@ -420,20 +500,20 @@ fn writeInputsLane(
                 else => return RuntimeError.InvalidShader,
             },
         }
-        runtime.writeInputLane(program, lane, InterfaceVariableId.fromIndex(index), values) catch |err| return mapError(err);
+        registers.writeInputLane(program, lane, InterfaceVariableId.fromIndex(index), values) catch |err| return mapError(err);
     }
 }
 
 const WaveOutputs = struct {
     outputs: rasterizer_common.FragmentWaveOutputs,
     output_components: [shader_types.max_output_locations]u4 = @splat(0),
-    depths: @Vector(Runtime.lane_count, f32) = @splat(0.0),
-    depth_mask: Runtime.LaneMask = 0,
-    sample_masks: @Vector(Runtime.lane_count, u32) = @splat(0),
+    depths: @Vector(simd.lane_count, f32) = @splat(0.0),
+    depth_mask: simd.LaneMask = 0,
+    sample_masks: @Vector(simd.lane_count, u32) = @splat(0),
     sample_mask_written: bool = false,
 };
 
-fn readOutputsWave(program: *const Program, runtime: *const Runtime) RuntimeError!WaveOutputs {
+fn readOutputsWave(program: *const Program, registers: *const RegisterFile) RuntimeError!WaveOutputs {
     var result: WaveOutputs = .{ .outputs = undefined };
     for (program.interfaces, 0..) |optional_binding, index| {
         const binding = optional_binding orelse continue;
@@ -447,7 +527,7 @@ fn readOutputsWave(program: *const Program, runtime: *const Runtime) RuntimeErro
                 try validateLocation(binding);
                 for (binding.words, 0..) |word, component| {
                     result.outputs[word.location][word.component] =
-                        runtime.readOutputVector(program, variable, component) catch |err| return mapError(err);
+                        registers.readOutputVector(program, variable, component) catch |err| return mapError(err);
                     result.output_components[word.location] |= @as(u4, 1) << @intCast(word.component);
                 }
             },
@@ -455,13 +535,13 @@ fn readOutputsWave(program: *const Program, runtime: *const Runtime) RuntimeErro
                 .frag_depth => {
                     if (binding.span.kind != .floating or binding.span.components != 1)
                         return RuntimeError.InvalidShader;
-                    result.depths = @bitCast(runtime.readOutputVector(program, variable, 0) catch |err| return mapError(err));
-                    result.depth_mask = Runtime.full_lane_mask;
+                    result.depths = @bitCast(registers.readOutputVector(program, variable, 0) catch |err| return mapError(err));
+                    result.depth_mask = simd.full_lane_mask;
                 },
                 .sample_mask => {
                     if ((binding.span.kind != .signed_integer and binding.span.kind != .unsigned_integer) or binding.span.components != 1)
                         return RuntimeError.InvalidShader;
-                    result.sample_masks = runtime.readOutputVector(program, variable, 0) catch |err| return mapError(err);
+                    result.sample_masks = registers.readOutputVector(program, variable, 0) catch |err| return mapError(err);
                     result.sample_mask_written = true;
                 },
                 else => return RuntimeError.InvalidShader,
@@ -471,9 +551,9 @@ fn readOutputsWave(program: *const Program, runtime: *const Runtime) RuntimeErro
     return result;
 }
 
-fn emptyInvocationResult() common.InvocationResult {
+fn emptyInvocationResult() InvocationResult {
     return .{
-        .outputs = std.mem.zeroes(@FieldType(common.InvocationResult, "outputs")),
+        .outputs = std.mem.zeroes(@FieldType(InvocationResult, "outputs")),
         .depth = null,
         .sample_mask = null,
     };

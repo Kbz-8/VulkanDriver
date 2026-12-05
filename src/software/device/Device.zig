@@ -12,7 +12,7 @@ const SoftImageView = @import("../SoftImageView.zig");
 const SoftPipeline = @import("../SoftPipeline.zig");
 const SoftSampler = @import("../SoftSampler.zig");
 
-const ComputeDispatcher = @import("compute/Dispatcher.zig");
+const ComputeDispatcher = @import("compute.zig");
 const Renderer = @import("Renderer.zig");
 
 const Self = @This();

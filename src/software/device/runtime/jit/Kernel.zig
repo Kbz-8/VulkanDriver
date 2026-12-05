@@ -64,27 +64,43 @@ pub fn deinit(self: *Self) void {
 fn validate(program: *const Program) CompileError!void {
     if (program.entry_pc >= program.code.len or program.register_count > @backingInt(bc.Register.invalid_register))
         return error.InvalidBytecode;
-    if (program.entry_pc != 0 or program.uses_atomics or program.uses_control_barriers or program.uses_derivatives or
-        program.code.len > max_work or program.code[program.code.len - 1].opcode != .return_void)
-        return error.UnsupportedProgram;
+    if (program.entry_pc != 0)
+        return unsupported(program, "entry PC {d} is not zero", .{program.entry_pc});
+    if (program.uses_atomics)
+        return unsupported(program, "atomics are not supported", .{});
+    if (program.uses_control_barriers)
+        return unsupported(program, "control barriers are not supported", .{});
+    if (program.uses_derivatives)
+        return unsupported(program, "derivatives are not supported", .{});
+    if (program.code.len > max_work)
+        return unsupported(program, "native compilation work limit ({d}) exceeded", .{max_work});
+    const last_opcode = program.code[program.code.len - 1].opcode;
+    if (last_opcode != .return_void)
+        return unsupported(program, "expected final return_void, found {t}", .{last_opcode});
 
     var work = program.code.len;
-    for (program.code[0 .. program.code.len - 1]) |instruction| {
+    for (program.code[0 .. program.code.len - 1], 0..) |instruction, pc| {
         if (instruction.opcode == .copy) {
             if (instruction.components == 0) continue;
         } else if (binaryOperation(instruction.opcode) != null) {
             if (instruction.scalar_bits != 32 and instruction.scalar_bits != 64)
-                return error.UnsupportedProgram;
+                return unsupported(program, "{t} at PC {d} uses an unsupported {d}-bit width", .{ instruction.opcode, pc, instruction.scalar_bits });
             if (instruction.components == 0 or instruction.d != .invalid_register)
                 return error.InvalidBytecode;
             try validateSpan(program, instruction.c, instruction.components);
-        } else return error.UnsupportedProgram;
+        } else return unsupported(program, "unsupported opcode {t} at PC {d}", .{ instruction.opcode, pc });
 
         try validateSpan(program, instruction.a, instruction.components);
         try validateSpan(program, instruction.b, instruction.components);
         work += instruction.components;
-        if (work > max_work) return error.UnsupportedProgram;
+        if (work > max_work)
+            return unsupported(program, "native compilation work limit ({d}) exceeded", .{max_work});
     }
+}
+
+fn unsupported(program: *const Program, comptime reason: []const u8, args: anytype) CompileError {
+    std.log.scoped(.SoftJit).err("JIT rejected {t} shader: " ++ reason, .{program.stage} ++ args);
+    return error.UnsupportedProgram;
 }
 
 fn validateSpan(program: *const Program, register: bc.Register, components: u8) CompileError!void {

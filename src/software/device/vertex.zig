@@ -3,21 +3,49 @@ const vk = @import("vulkan");
 const base = @import("base");
 const shader_ir = @import("shader_ir");
 
-const Program = @import("../runtime/Program.zig");
-const Runtime = @import("../runtime/interpreter/Runtime.zig");
-const SoftPipeline = @import("../../SoftPipeline.zig");
-const Renderer = @import("../Renderer.zig");
-const ExecutionDevice = @import("../Device.zig");
-const SoftBufferView = @import("../../SoftBufferView.zig");
-const SoftImageView = @import("../../SoftImageView.zig");
-const SoftSampler = @import("../../SoftSampler.zig");
-const blitter = @import("../blitter.zig");
-const RunData = @import("dispatcher.zig").RunData;
+const Program = @import("runtime/Program.zig");
+const RegisterFile = @import("runtime/RegisterFile.zig");
+const simd = @import("runtime/simd.zig");
+const SoftPipeline = @import("../SoftPipeline.zig");
+const Renderer = @import("Renderer.zig");
+const ExecutionDevice = @import("Device.zig");
+const SoftBufferView = @import("../SoftBufferView.zig");
+const SoftImageView = @import("../SoftImageView.zig");
+const SoftSampler = @import("../SoftSampler.zig");
+const blitter = @import("blitter.zig");
 
 const VkError = base.VkError;
 const ir = shader_ir.ir;
 
-pub fn run(data: RunData) VkError!void {
+pub const batch_width = simd.lane_count;
+
+pub const RunData = struct {
+    allocator: std.mem.Allocator,
+    pipeline: *SoftPipeline,
+    batch_id: usize,
+    batch_size: usize,
+    vertex_count: usize,
+    invocation_indices: ?[]const usize = null,
+    first_vertex: usize,
+    first_instance: usize,
+    indices: ?[]const u32,
+    primitive_restart: ?[]const bool,
+    instance_index: usize,
+    draw_call: *Renderer.DrawCall,
+};
+
+pub fn runWrapper(data: RunData) void {
+    @call(.always_inline, runInline, .{data}) catch |err| {
+        std.log.scoped(.VertexDispatcher).err("Shader runtime caught a '{s}'", .{@errorName(err)});
+        if (comptime base.config.logs == .verbose) {
+            if (@errorReturnTrace()) |trace| {
+                std.debug.dumpErrorReturnTrace(trace);
+            }
+        }
+    };
+}
+
+pub fn runInline(data: RunData) VkError!void {
     const allocator = data.allocator;
     const pipeline = data.pipeline;
     const shader = pipeline.stages.getPtrAssertContains(.vertex);
@@ -102,12 +130,12 @@ pub fn run(data: RunData) VkError!void {
             sampler.* = try ExecutionDevice.mapSampler(draw_call.renderer.state, resource.set, resource.binding, resource.array_element);
     }
 
-    const invocations_per_wave: usize = if (shader.program.uses_atomics) 1 else Runtime.lane_count;
+    const invocations_per_wave: usize = if (shader.program.uses_atomics) 1 else simd.lane_count;
     const wave_stride = std.math.mul(usize, batch_size, invocations_per_wave) catch return VkError.ValidationFailed;
     var wave_base = std.math.mul(usize, batch_id, invocations_per_wave) catch return VkError.ValidationFailed;
 
     while (wave_base < invocation_count) : (wave_base += wave_stride) {
-        var mask: Runtime.LaneMask = 0;
+        var mask: simd.LaneMask = 0;
         for (0..invocations_per_wave) |lane| {
             const work_index = wave_base + lane;
             if (work_index >= invocation_count)
@@ -121,22 +149,22 @@ pub fn run(data: RunData) VkError!void {
                     continue;
                 }
             }
-            mask |= @as(Runtime.LaneMask, 1) << @intCast(lane);
+            mask |= @as(simd.LaneMask, 1) << @intCast(lane);
         }
         if (mask == 0)
             continue;
 
         slot.runtime.resetWave(&shader.program, mask, mask);
         const input_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(io, .real) else undefined;
-        for (0..Runtime.lane_count) |lane| {
-            const bit = @as(Runtime.LaneMask, 1) << @intCast(lane);
+        for (0..simd.lane_count) |lane| {
+            const bit = @as(simd.LaneMask, 1) << @intCast(lane);
             if ((mask & bit) == 0)
                 continue;
             const work_index = wave_base + lane;
             const invocation_index = if (invocation_indices) |items| items[work_index] else work_index;
             const vertex_index: u32 = if (indices) |draw_indices| draw_indices[invocation_index] else @intCast(first_vertex + invocation_index);
             try populateInputsLane(
-                &slot.runtime,
+                &slot.runtime.register_file,
                 &shader.program,
                 lane,
                 pipeline,
@@ -149,7 +177,7 @@ pub fn run(data: RunData) VkError!void {
             input_ns += Renderer.profileElapsedNs(input_timer, io);
 
         const shader_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(io, .real) else undefined;
-        const outcome = slot.runtime.runWave(&shader.program, .{
+        const outcome = slot.runWave(&shader.program, .{
             .resource_buffers = resource_buffers,
             .resource_texel_buffers = resource_texel_buffers,
             .resource_images = resource_images,
@@ -166,26 +194,26 @@ pub fn run(data: RunData) VkError!void {
             instructions += slot.runtime.executedSteps();
             fast_path_instructions += slot.runtime.fastPathExecutedSteps();
             waves += 1;
-            if (mask == Runtime.full_lane_mask)
+            if (mask == simd.full_lane_mask)
                 full_waves += 1;
         }
 
         const output_timer = if (comptime base.config.soft_profile) std.Io.Timestamp.now(io, .real) else undefined;
-        for (0..Runtime.lane_count) |lane| {
-            const bit = @as(Runtime.LaneMask, 1) << @intCast(lane);
+        for (0..simd.lane_count) |lane| {
+            const bit = @as(simd.LaneMask, 1) << @intCast(lane);
             if ((outcome.returned_mask & bit) == 0)
                 continue;
             const work_index = wave_base + lane;
             const invocation_index = if (invocation_indices) |items| items[work_index] else work_index;
             const output = &draw_call.vertices[(instance_index * vertex_count) + invocation_index];
-            try collectOutputsLane(&slot.runtime, &shader.program, lane, pipeline, output);
+            try collectOutputsLane(&slot.runtime.register_file, &shader.program, lane, pipeline, output);
         }
         if (comptime base.config.soft_profile)
             output_ns += Renderer.profileElapsedNs(output_timer, io);
     }
 }
 
-fn populateInputsLane(runtime: *Runtime, program: *const Program, lane: usize, pipeline: *SoftPipeline, draw_call: *Renderer.DrawCall, vertex_index: u32, instance_index: u32) VkError!void {
+fn populateInputsLane(registers: *RegisterFile, program: *const Program, lane: usize, pipeline: *SoftPipeline, draw_call: *Renderer.DrawCall, vertex_index: u32, instance_index: u32) VkError!void {
     for (program.interfaces, 0..) |optional_binding, index| {
         const binding = optional_binding orelse continue;
         if (binding.direction != .input)
@@ -247,11 +275,11 @@ fn populateInputsLane(runtime: *Runtime, program: *const Program, lane: usize, p
                 }
             },
         }
-        runtime.writeInputLane(program, lane, variable, values[0..binding.span.components]) catch return VkError.Unknown;
+        registers.writeInputLane(program, lane, variable, values[0..binding.span.components]) catch return VkError.Unknown;
     }
 }
 
-fn collectOutputsLane(runtime: *const Runtime, program: *const Program, lane: usize, pipeline: *const SoftPipeline, output: *Renderer.Vertex) VkError!void {
+fn collectOutputsLane(registers: *const RegisterFile, program: *const Program, lane: usize, pipeline: *const SoftPipeline, output: *Renderer.Vertex) VkError!void {
     for (program.interfaces, 0..) |optional_binding, index| {
         const binding = optional_binding orelse continue;
 
@@ -262,7 +290,7 @@ fn collectOutputsLane(runtime: *const Runtime, program: *const Program, lane: us
 
         const variable = ir.id.InterfaceVariableId.fromIndex(index);
         var values: [255]u32 = @splat(0);
-        runtime.readOutputLane(program, lane, variable, values[0..binding.span.components]) catch return VkError.Unknown;
+        registers.readOutputLane(program, lane, variable, values[0..binding.span.components]) catch return VkError.Unknown;
         switch (binding.semantic) {
             .builtin => |builtin| switch (builtin) {
                 .position => {

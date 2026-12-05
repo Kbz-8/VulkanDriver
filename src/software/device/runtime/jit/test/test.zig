@@ -5,7 +5,7 @@ const bc = @import("../../bytecode.zig");
 const simd = @import("../../simd.zig");
 const Program = @import("../../Program.zig");
 const Runtime = @import("../../interpreter/Runtime.zig");
-const Shader = @import("../../interpreter/Shader.zig");
+const Shader = @import("../../Shader.zig");
 
 const integer_shader =
     \\ shader fragment @main
@@ -39,19 +39,18 @@ const integer_shader =
 
 test "[soft-jit] native wave matches interpreted raw slots and masks" {
     if (!jit.enabled) return error.SkipZigTest;
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     var module = try ir.parser.parseString(allocator, integer_shader);
     defer module.deinit();
     var shader = try Shader.compile(allocator, &module, 2);
     defer shader.deinit();
-    const kernel = shader.native_kernel orelse return error.ExpectedNativeKernel;
+    const kernel = shader.native_kernel;
     for (shader.runtimes) |slot|
-        try std.testing.expectEqual(kernel.entry.function, slot.runtime.native_entry.?.function);
+        try std.testing.expectEqual(kernel.entry.function, slot.native_entry.function);
 
     const program = &shader.program;
-    const native = &shader.runtimes[0].runtime;
+    const slot = &shader.runtimes[0];
+    const native = &slot.runtime;
     var interpreted = try Runtime.init(allocator, program);
     defer interpreted.deinit();
 
@@ -75,7 +74,7 @@ test "[soft-jit] native wave matches interpreted raw slots and masks" {
     // The exact bytecode-length budget is sufficient even with multiple active lanes.
     const options: Runtime.RunOptions = .{ .max_steps = program.code.len };
     const interpreted_result = try interpreted.runWave(program, options);
-    try std.testing.expectEqual(interpreted_result, try native.runWave(program, options));
+    try std.testing.expectEqual(interpreted_result, try slot.runWave(program, options));
     try std.testing.expectEqual(active, interpreted_result.returned_mask);
     try std.testing.expectEqual(interpreted.executedSteps(), native.executedSteps());
     try std.testing.expectEqual(interpreted.pcs, native.pcs);
@@ -86,21 +85,18 @@ test "[soft-jit] native wave matches interpreted raw slots and masks" {
     try std.testing.expectEqual(@as(bc.Slot, 99), native.laneRegisters(1).get(out_register));
     try std.testing.expectEqual(@as(bc.Slot, 11), native.laneRegisters(simd.lane_count - 1).get(out_register));
     try std.testing.expectEqual(@as(bc.Slot, 0xd000_0000_0000_0003), native.laneRegisters(0).get(wide_out_register));
-    try std.testing.expectError(error.InvalidResume, native.runWave(program, options));
+    try std.testing.expectError(error.InvalidResume, slot.runWave(program, options));
 
-    for ([_]*Runtime{ native, &interpreted }) |runtime| {
-        runtime.resetWave(program, active, active);
-        try std.testing.expectError(error.StepLimitExceeded, runtime.runWave(program, .{ .max_steps = 1 }));
-        try std.testing.expectEqual(@as(usize, @popCount(active)), runtime.executedSteps());
-    }
+    native.resetWave(program, active, active);
+    interpreted.resetWave(program, active, active);
+    try std.testing.expectError(error.StepLimitExceeded, slot.runWave(program, .{ .max_steps = 1 }));
+    try std.testing.expectEqual(@as(usize, 0), native.executedSteps());
     try std.testing.expectEqualSlices(bc.Slot, interpreted.register_file.registers, native.register_file.registers);
 }
 
-test "[soft-jit] shader creation falls back for unsupported instructions" {
+test "[soft-jit] shader creation fails for unsupported instructions" {
     if (!jit.enabled) return error.SkipZigTest;
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     var module = try ir.parser.parseString(allocator,
         \\ shader fragment @main
         \\ {
@@ -116,15 +112,7 @@ test "[soft-jit] shader creation falls back for unsupported instructions" {
         \\ }
     );
     defer module.deinit();
-    var shader = try Shader.compile(allocator, &module, 1);
-    defer shader.deinit();
-    const runtime = &shader.runtimes[0].runtime;
-    try std.testing.expect(shader.native_kernel == null);
-    try std.testing.expect(runtime.native_entry == null);
-    try std.testing.expectEqual(.returned, try runtime.run(&shader.program, .{}));
-    var result: [1]u32 = undefined;
-    try runtime.readOutput(&shader.program, ir.id.InterfaceVariableId.fromIndex(0), &result);
-    try std.testing.expectEqual(@as(f32, 2), @as(f32, @bitCast(result[0])));
+    try std.testing.expectError(error.ValidationFailed, Shader.compile(allocator, &module, 1));
 }
 
 test "[soft-jit] rejects invalid register spans before code generation" {

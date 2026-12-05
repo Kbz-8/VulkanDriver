@@ -233,7 +233,10 @@ pub fn build(b: *std.Build) !void {
         options.addOption(std.SemanticVersion, b.fmt("{s}_vulkan_version", .{impl.name}), impl.vulkan_version);
 
         if (impl.custom) |func|
-            func(b, options, lib, lib_mod, context.base_mod, vulkan, context.base_c_mod, context.ir_mod, context.target, optimize, impl_use_llvm) catch continue;
+            func(b, options, lib, lib_mod, context.base_mod, vulkan, context.base_c_mod, context.ir_mod, context.target, optimize, impl_use_llvm) catch |err| switch (err) {
+                error.UnsupportedSoftJitTarget => return err,
+                else => continue,
+            };
 
         const implementation_install_step = impl.install(b, &impl, lib);
         const install_step = b.step(impl.name, b.fmt("Build libvulkan_{s}", .{impl.name}));
@@ -305,7 +308,7 @@ pub fn build(b: *std.Build) !void {
 
 fn createTargetContext(b: *std.Build, optimize: std.builtin.OptimizeMode, deps: SharedDependencies, config: TargetContextOptions) TargetContext {
     const ir_mod = b.createModule(.{
-        .root_source_file = b.path("src/compiler/root.zig"),
+        .root_source_file = b.path("src/compiler/compiler.zig"),
         .target = config.target,
         .optimize = optimize,
     });
@@ -549,7 +552,7 @@ fn customSoft(
     lib_mod.addImport("soft_c", base_c_mod);
     lib_mod.addImport("shader_ir", shader_ir_mod);
 
-    const jit_requested = b.option(bool, "soft-jit", "Try ZasmJit for supported software shaders (64-bit Linux, macOS, Windows)") orelse false;
+    const jit_requested = b.option(bool, "soft-jit", "Require JIT shader execution (64-bit Linux, macOS, Windows)") orelse false;
     const jit_supported = switch (target.result.cpu.arch) {
         .x86_64, .aarch64 => switch (target.result.os.tag) {
             .linux, .macos, .windows => true,
@@ -557,25 +560,24 @@ fn customSoft(
         },
         else => false,
     };
-    const jit_enabled = jit_requested and jit_supported;
-    options.addOption(bool, "soft_jit", jit_enabled);
-    if (jit_requested and !jit_supported)
-        std.log.warn("Soft JIT is unavailable for {t}-{t}; using the interpreter", .{ target.result.cpu.arch, target.result.os.tag });
-    if (jit_enabled) {
+
+    if (jit_requested and !jit_supported) {
+        std.log.err("-Dsoft-jit=true is unsupported for {t}-{t}", .{ target.result.cpu.arch, target.result.os.tag });
+        return error.UnsupportedSoftJitTarget;
+    }
+    options.addOption(bool, "soft_jit", jit_requested);
+
+    if (jit_requested) {
         const zasmjit = b.lazyDependency("zasmjit", .{ .target = target, .optimize = optimize }) orelse return error.UnresolvedDependency;
         lib_mod.addImport("asmjit", zasmjit.module("asmjit"));
     }
 
     const single_threaded_option = b.option(bool, "soft-single-threaded", "Single threaded runtime mode") orelse false;
-
     const profile_option = b.option(bool, "soft-profile", "Profile software rendering stages per draw") orelse false;
-
     const approxiamte_rgb_option = b.option(bool, "soft-approximates-rgb", "Approximate sRGB <-> RGB conversions") orelse true;
 
     options.addOption(bool, "soft_single_threaded", single_threaded_option);
-
     options.addOption(bool, "soft_profile", profile_option);
-
     options.addOption(bool, "soft_approximates_rgb", approxiamte_rgb_option);
 }
 

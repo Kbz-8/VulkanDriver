@@ -10,7 +10,7 @@ const bresenham = @import("rasterizer/bresenham.zig");
 const edge_function = @import("rasterizer/edge_function.zig");
 const tile_scheduler = @import("rasterizer/tile_scheduler.zig");
 const common = @import("rasterizer/common.zig");
-const fragment = @import("fragment/dispatcher.zig");
+const fragment = @import("fragment.zig");
 
 const Renderer = @import("Renderer.zig");
 const Vertex = Renderer.Vertex;
