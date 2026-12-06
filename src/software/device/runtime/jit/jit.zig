@@ -1,5 +1,3 @@
-//! Optional native execution for Soft bytecode.
-
 const std = @import("std");
 const bc = @import("../bytecode.zig");
 const simd = @import("../simd.zig");
@@ -8,9 +6,7 @@ const RegisterFile = @import("../RegisterFile.zig");
 pub const enabled = @import("base").config.soft_jit;
 pub const Kernel = if (enabled) @import("Kernel.zig") else void;
 
-/// Borrowed entry point. Valid only while the owning Kernel is alive.
 pub const Entry = struct {
-    /// Receives the first slot of one lane in register-major storage.
     pub const Function = fn ([*]bc.Slot) callconv(.c) void;
 
     function: *const Function,
@@ -30,5 +26,5 @@ pub const Entry = struct {
 };
 
 comptime {
-    if (enabled and @import("builtin").is_test) _ = @import("test/test.zig");
+    if (enabled) _ = @import("test/test.zig");
 }

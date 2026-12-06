@@ -12,13 +12,16 @@ const integer_shader =
     \\ {
     \\     @input: u32 = input[location(0), component(0), index(0)]
     \\     @wide_input: u64 = input[location(1), component(0), index(0)]
+    \\
     \\     @output: u32 = output[location(0), component(0), index(0)]
     \\     @wide_output: u64 = output[location(1), component(0), index(0)]
+    \\
     \\     %one: constant u32 = 1
     \\     %two: constant u32 = 2
     \\     %four: constant u32 = 4
     \\     %mask: constant u32 = 255
     \\     %factor: constant u64 = 3
+    \\
     \\     fn @main() -> void
     \\     {
     \\         .entry():

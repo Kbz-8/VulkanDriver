@@ -1,5 +1,3 @@
-//! Types and scalar slot conventions shared by shader execution backends.
-
 const bc = @import("bytecode.zig");
 const simd = @import("simd.zig");
 const SoftImageView = @import("../../SoftImageView.zig");

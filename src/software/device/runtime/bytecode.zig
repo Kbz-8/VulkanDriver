@@ -1,6 +1,5 @@
 const std = @import("std");
 
-/// One scalar word. Values narrower than 64 bits are stored in the low bits.
 pub const Slot = u64;
 
 pub const Register = enum(u16) {
@@ -13,12 +12,12 @@ pub const ValueKind = enum(u8) {
     signed_integer,
     unsigned_integer,
     floating,
-    /// Heterogeneous aggregate words; only typed children have a scalar interpretation.
+    /// Heterogeneous aggregate words
     mixed,
 };
 
 pub const Span = struct {
-    /// Empty aggregate spans have no storage and may use invalid_register.
+    /// Empty aggregate spans have no storage and may use invalid_register
     base: Register,
     components: u8,
     kind: ValueKind,
@@ -28,12 +27,9 @@ pub const Span = struct {
     }
 };
 
-/// Native-endian internal bytecode, shared by the interpreter and code generators.
-/// It is not a serialized format or a stable ABI.
 pub const Instruction = extern struct {
     opcode: Opcode,
     components: u8 = 1,
-    /// Operand width, or destination width for same-kind conversions.
     scalar_bits: u8 = 32,
     a: Register = .invalid_register,
     b: Register = .invalid_register,
@@ -95,7 +91,6 @@ pub const Opcode = enum(u16) {
     find_u_msb,
     float_absolute,
     float_add,
-
     float_convert,
     float_divide,
     float_max,
@@ -104,7 +99,6 @@ pub const Opcode = enum(u16) {
     float_mul_add,
     float_multiply,
     float_remainder,
-
     float_subtract,
     float_to_signed,
     float_to_unsigned,
@@ -115,11 +109,11 @@ pub const Opcode = enum(u16) {
     image_fetch,
     image_fetch_float,
     image_gather,
+    image_query_levels,
+    image_query_lod,
+    image_query_samples,
     image_read,
     image_read_float,
-    image_query_lod,
-    image_query_levels,
-    image_query_samples,
     image_sample_explicit_lod,
     image_sample_implicit_lod,
     image_size_query_lod,
@@ -128,14 +122,12 @@ pub const Opcode = enum(u16) {
     integer_absolute,
     integer_add,
     integer_multiply,
-
     integer_subtract,
     inverse_sqrt,
     is_inf,
     is_nan,
     jump_edge,
     ldexp,
-
     load_buffer,
     load_push_constant,
     load_workgroup,
@@ -147,13 +139,11 @@ pub const Opcode = enum(u16) {
     logical_shift_right,
     negate_f32,
     negate_i32,
-
     pow,
     return_void,
     round,
     select,
     shift_left,
-
     signed_convert,
     signed_divide,
     signed_max,
@@ -170,7 +160,6 @@ pub const Opcode = enum(u16) {
     tan,
     tanh,
     trunc,
-
     unsigned_convert,
     unsigned_divide,
     unsigned_max,
@@ -208,9 +197,8 @@ pub const Copy = struct {
     scratch_base: Register,
 };
 
-/// Before transferring control, read all copy sources, then write all destinations.
 pub const Edge = struct {
-    /// Instruction index of the destination block; no shader IR IDs are needed.
+    /// Instruction index of the destination block
     target_pc: u32,
     first_copy: u32,
     copy_count: u16,

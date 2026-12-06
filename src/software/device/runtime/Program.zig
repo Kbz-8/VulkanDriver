@@ -1,6 +1,3 @@
-//! Owned, backend-independent shader bytecode lowered from common IR.
-//! The source IR may be destroyed after compilation. Executors borrow the program.
-
 const std = @import("std");
 const shader_ir = @import("shader_ir");
 const bc = @import("bytecode.zig");

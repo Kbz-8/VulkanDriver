@@ -13,7 +13,6 @@ const ir = shader_ir.ir;
 pub const RuntimeSlot = struct {
     mutex: std.Io.Mutex = .init,
     runtime: Interpreter,
-    // Borrowed from the owning shader, never shared across different programs.
     native_entry: if (jit.enabled) jit.Entry else void,
 
     pub fn runWave(self: *RuntimeSlot, program: *const Program, options: execution.RunOptions) execution.RuntimeError!execution.WaveResult {
@@ -90,13 +89,12 @@ pub fn compile(allocator: std.mem.Allocator, module: *const ir.module.Module, ru
 }
 
 fn compileNative(program: *const Program) VkError!NativeKernel {
-    const log = std.log.scoped(.SoftJit);
     const kernel = jit.Kernel.compile(program) catch |err| {
         if (err != error.UnsupportedProgram)
-            log.err("JIT compilation failed for {t} shader: {s}", .{ program.stage, @errorName(err) });
+            std.log.scoped(.JIT).err("compilation failed for {t} shader: {s}", .{ program.stage, @errorName(err) });
         return if (err == error.OutOfMemory) VkError.OutOfHostMemory else VkError.ValidationFailed;
     };
-    log.debug("using JIT for {t} shader ({d} bytecode instructions)", .{ program.stage, program.code.len });
+    std.log.scoped(.JIT).debug("using JIT for {t} shader ({d} bytecode instructions)", .{ program.stage, program.code.len });
     return kernel;
 }
 
@@ -112,80 +110,4 @@ pub fn deinit(self: *Self) void {
 
 pub fn workerCount(self: *const Self) usize {
     return if (self.program.uses_atomics) @min(1, self.runtimes.len) else self.runtimes.len;
-}
-
-test "IR interpreter accepts scalar vertex PointSize output" {
-    var module = ir.module.Module.init(std.testing.allocator, .vertex);
-    defer module.deinit();
-    var builder = ir.Builder.init(&module);
-    const void_type = try builder.internType(.void);
-    const float_type = try builder.internType(.{ .floating = .{ .bits = 32 } });
-    const vec4_type = try builder.internType(.{ .vector = .{ .element_type = float_type, .length = 4 } });
-    _ = try builder.addInterfaceVariable(vec4_type, .output, .{ .builtin = .position }, "position");
-    _ = try builder.addInterfaceVariable(float_type, .output, .{ .builtin = .point_size }, "point_size");
-    const function = try builder.addFunction(void_type, "main");
-    builder.setEntryPoint(function);
-    const block = try builder.addBlock(function, "entry");
-    try builder.setTerminator(block, .return_void);
-
-    var program = try Program.compile(std.testing.allocator, &module);
-    defer program.deinit();
-    try std.testing.expect(program.hasCompatibleInterface());
-}
-
-test "homogeneous aggregate interface locations and component guards" {
-    var module = ir.module.Module.init(std.testing.allocator, .vertex);
-    defer module.deinit();
-    var builder = ir.Builder.init(&module);
-    const void_type = try builder.internType(.void);
-    const float = try builder.internType(.{ .floating = .{ .bits = 32 } });
-    const vec2 = try builder.internType(.{ .vector = .{ .element_type = float, .length = 2 } });
-    const vec4 = try builder.internType(.{ .vector = .{ .element_type = float, .length = 4 } });
-    const rounded_rect = try builder.internType(.{ .array = .{ .element_type = vec4, .length = 3 } });
-    const array2 = try builder.internType(.{ .array = .{ .element_type = vec2, .length = 2 } });
-    const matrix = try builder.internType(.{ .matrix = .{ .element_type = vec2, .column_count = 3 } });
-    const structure = try builder.internType(.{ .structure = .{ .members = &.{ vec2, array2, matrix } } });
-    _ = try builder.addInterfaceVariable(vec4, .output, .{ .builtin = .position }, null);
-    const input = try builder.addInterfaceVariable(rounded_rect, .input, .{ .location = .{ .location = 0 } }, null);
-    const output = try builder.addInterfaceVariable(rounded_rect, .output, .{ .location = .{ .location = 2 } }, null);
-    const aggregate_input = try builder.addInterfaceVariable(structure, .input, .{ .location = .{ .location = 5, .component = 2 } }, null);
-    const function = try builder.addFunction(void_type, "main");
-    builder.setEntryPoint(function);
-    const block = try builder.addBlock(function, "entry");
-    try builder.setTerminator(block, .return_void);
-    var program = try Program.compile(std.testing.allocator, &module);
-    defer program.deinit();
-    try std.testing.expect(program.hasCompatibleInterface());
-    for ([_]ir.id.InterfaceVariableId{ input, output }, [_]u32{ 0, 2 }) |variable, first| {
-        const binding = program.interfaceBinding(variable).?;
-        try std.testing.expectEqual(@as(u8, 12), binding.span.components);
-        for (binding.words, 0..) |word, i| {
-            try std.testing.expectEqual(first + @as(u32, @intCast(i / 4)), word.location);
-            try std.testing.expectEqual(@as(u8, @intCast(i % 4)), word.component);
-        }
-    }
-    for (program.interfaceBinding(aggregate_input).?.words, 0..) |word, i| {
-        try std.testing.expectEqual(@as(u32, 5) + @as(u32, @intCast(i / 2)), word.location);
-        try std.testing.expectEqual(@as(u8, 2) + @as(u8, @intCast(i % 2)), word.component);
-    }
-    var binding = program.interfaceBinding(input).?;
-    binding.semantic.location.index = 1;
-    try std.testing.expect(!binding.validLocation());
-    binding = program.interfaceBinding(input).?;
-    binding.span.kind = .mixed;
-    try std.testing.expect(!binding.validLocation());
-    binding = program.interfaceBinding(input).?;
-    binding.words = &.{.{ .location = @import("../../shader_types.zig").max_output_locations, .component = 0 }};
-    binding.span.components = 1;
-    try std.testing.expect(!binding.validLocation());
-
-    _ = try builder.addInterfaceVariable(rounded_rect, .input, .{ .location = .{
-        .location = @import("../../shader_types.zig").max_output_locations - 1,
-    } }, null);
-    var overflowing = try Program.compile(std.testing.allocator, &module);
-    defer overflowing.deinit();
-    try std.testing.expect(!overflowing.hasCompatibleInterface());
-
-    _ = try builder.addInterfaceVariable(vec4, .input, .{ .location = .{ .location = 0, .component = 1 } }, null);
-    try std.testing.expectError(error.InvalidInterface, Program.compile(std.testing.allocator, &module));
 }

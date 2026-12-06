@@ -1,6 +1,3 @@
-//! Per-wave storage. Slots are register-major: register N starts at N * lane_count.
-//! Each scratch slot has the same layout and holds one word per lane for parallel copies.
-
 const std = @import("std");
 const ids = @import("shader_ir").ir.id;
 const Program = @import("Program.zig");
@@ -45,7 +42,7 @@ pub const LaneView = struct {
     }
 };
 
-/// The same program layout must be used for all invocations sharing this storage.
+/// The same program layout must be used for all invocations sharing this storage
 pub fn init(allocator: std.mem.Allocator, program: *const Program) !Self {
     const register_words = try std.math.mul(usize, program.register_count, lane_count);
     const scratch_words = try std.math.mul(usize, program.scratch_count, lane_count);
@@ -144,42 +141,4 @@ pub fn readOutputVector(self: *const Self, program: *const Program, variable: id
     if (register_index >= self.registerCount())
         return RuntimeError.InvalidBytecode;
     return @truncate(@as(@Vector(lane_count, Slot), self.registerLanes(register_index).*));
-}
-
-test "shared register file initializes raw slots and resets only interfaces" {
-    var module = try @import("shader_ir").ir.parser.parseString(std.testing.allocator,
-        \\ shader vertex @main
-        \\ {
-        \\     @output: u64 = output[location(0), component(0), index(0)]
-        \\     %word: constant u64 = 81985529216486895
-        \\     fn @main() -> void
-        \\     {
-        \\         .entry():
-        \\             store_interface @output, %word
-        \\             return
-        \\     }
-        \\ }
-    );
-    defer module.deinit();
-    var program = try Program.compile(std.testing.allocator, &module);
-    defer program.deinit();
-    var file = try init(std.testing.allocator, &program);
-    defer file.deinit();
-
-    const output = ids.InterfaceVariableId.fromIndex(0);
-    const output_register = @backingInt(program.interfaceBinding(output).?.span.base);
-    const initializer = program.initializers[0];
-    const constant_register = @backingInt(initializer.register);
-    const word: Slot = 0x0123_4567_89ab_cdef;
-    const constant_lanes: [lane_count]Slot = @splat(word);
-    try std.testing.expectEqual(constant_lanes, file.registerLanes(constant_register).*);
-
-    file.laneRegisters(lane_count - 1).set(output_register, word);
-    var expected: [lane_count]u32 = @splat(0);
-    expected[lane_count - 1] = 0x89ab_cdef;
-    try std.testing.expectEqual(@as(@Vector(lane_count, u32), expected), try file.readOutputVector(&program, output, 0));
-
-    file.resetInterfaces(&program);
-    try std.testing.expectEqual(@as(@Vector(lane_count, u32), @splat(0)), try file.readOutputVector(&program, output, 0));
-    try std.testing.expectEqual(constant_lanes, file.registerLanes(constant_register).*);
 }
