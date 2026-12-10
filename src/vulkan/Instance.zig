@@ -58,6 +58,7 @@ pub fn validateCreateInfo(info: *const vk.InstanceCreateInfo) VkError!void {
             vk.API_VERSION_1_0
         else
             @bitCast(root.vulkan_version);
+
         if (requested.variant != 0 or requested.major > supported.major or (requested.major == supported.major and requested.minor > supported.minor)) {
             return VkError.IncompatibleDriver;
         }
