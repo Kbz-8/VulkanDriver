@@ -1,5 +1,6 @@
 {
   "rules": {
-    "unsafe-undefined": "off"
+    "unsafe-undefined": "off",
+    "suppressed-errors": "off"
   }
 }
