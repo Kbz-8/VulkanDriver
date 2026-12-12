@@ -3,6 +3,7 @@ const vk = @import("vulkan");
 const base = @import("base");
 
 const SoftQueue = @import("SoftQueue.zig");
+const blitter_jit = if (base.config.soft_jit) @import("device/blitter/jit.zig") else void;
 
 pub const SoftBinarySemaphore = @import("SoftBinarySemaphore.zig");
 pub const SoftBuffer = @import("SoftBuffer.zig");
@@ -32,6 +33,11 @@ const Self = @This();
 pub const Interface = base.Device;
 
 interface: Interface,
+blitter_cache: if (base.config.soft_jit) blitter_jit.Cache else void,
+
+pub fn fromBase(interface: *Interface) *Self {
+    return @alignCast(@fieldParentPtr("interface", interface));
+}
 
 pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, allocator: std.mem.Allocator, info: *const vk.DeviceCreateInfo) VkError!*Self {
     const self = allocator.create(Self) catch return VkError.OutOfHostMemory;
@@ -78,8 +84,13 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
         .getDeviceGroupSurfacePresentModesKHR = getDeviceGroupSurfacePresentModesKHR,
     };
 
+    const blitter_cache = if (comptime base.config.soft_jit)
+        blitter_jit.Cache.init(allocator) catch return VkError.OutOfHostMemory
+    else {};
+
     self.* = .{
         .interface = interface,
+        .blitter_cache = blitter_cache,
     };
     initialized = true;
 
@@ -90,6 +101,8 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
 pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) VkError!void {
     const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
 
+    if (comptime base.config.soft_jit)
+        self.blitter_cache.deinit();
     allocator.destroy(self);
 }
 

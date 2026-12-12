@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const base = @import("base");
 const shader_types = @import("shader_types.zig");
 const zm = base.zm;
-const blitter = @import("device/blitter.zig");
+const blitter = @import("device/blitter/blitter.zig");
 
 const VkError = base.VkError;
 const F32x4 = zm.F32x4;

@@ -2,19 +2,21 @@ const std = @import("std");
 const vk = @import("vulkan");
 const base = @import("base");
 const zm = base.zm;
-const compressed = @import("compressed.zig");
+const compressed = @import("../compressed.zig");
+const jit = if (base.config.soft_jit) @import("jit.zig") else void;
 
 const VkError = base.VkError;
 
-pub const SoftImage = @import("../SoftImage.zig");
-pub const SoftImageView = @import("../SoftImageView.zig");
+const SoftDevice = @import("../../SoftDevice.zig");
+pub const SoftImage = @import("../../SoftImage.zig");
+pub const SoftImageView = @import("../../SoftImageView.zig");
 
 pub const F32x4 = zm.F32x4;
 pub const F32x3 = @Vector(3, f32);
 pub const U32x4 = @Vector(4, u32);
 pub const I32x4 = @Vector(4, i32);
 
-const State = struct {
+pub const State = struct {
     src_format: vk.Format,
     dst_format: vk.Format,
     filter: vk.Filter,
@@ -26,7 +28,7 @@ const State = struct {
     clear: bool,
 };
 
-const BlitData = struct {
+pub const BlitData = struct {
     src_map: []const u8,
     dst_map: []u8,
 
@@ -147,7 +149,7 @@ pub fn clear(pixel: vk.ClearValue, format: vk.Format, dst: *SoftImage, view_form
                 const dst_texel_offset = try dst.getTexelMemoryOffset(.{ .x = 0, .y = 0, .z = @intCast(depth) }, subresource);
                 const dst_map = try dst.mapAsSliceWithAddedOffset(u8, dst_texel_offset, vk.WHOLE_SIZE);
 
-                blit(state, .{
+                blit(dst.interface.owner, state, .{
                     .src_map = src_map,
                     .dst_map = dst_map,
 
@@ -293,7 +295,7 @@ fn sample(src: []const u8, pos: F32x4, dim: F32x4, slice_bytes: usize, pitch_byt
     return applyScaleAndClamp(color, state, apply_srgb_convertion);
 }
 
-pub fn blitRegion(src: *const SoftImage, dst: *SoftImage, region: vk.ImageBlit, filter: vk.Filter) VkError!void {
+pub inline fn blitRegion(src: *const SoftImage, dst: *SoftImage, region: vk.ImageBlit, filter: vk.Filter) VkError!void {
     try blitRegionWithFormats(
         src,
         dst,
@@ -403,7 +405,7 @@ pub fn blitRegionWithFormats(src: *const SoftImage, dst: *SoftImage, region: vk.
         const dst_size = try dst.interface.getTotalSizeForAspect(dst_subresource.aspect_mask) - dst_texel_offset;
         const dst_map: []u8 = try dst_memory.map(dst.interface.memory_offset + dst_texel_offset, dst_size);
 
-        blit(state, .{
+        blit(dst.interface.owner, state, .{
             .src_map = src_map,
             .dst_map = dst_map,
 
@@ -425,7 +427,7 @@ pub fn blitRegionWithFormats(src: *const SoftImage, dst: *SoftImage, region: vk.
     }
 }
 
-fn blit(state: State, data: BlitData) void {
+fn blit(owner: *base.Device, state: State, data: BlitData) void {
     const is_src_int = base.format.isUint(state.src_format) or base.format.isSint(state.src_format);
     const is_dst_int = base.format.isUint(state.dst_format) or base.format.isSint(state.dst_format);
     const are_both_int = is_src_int and is_dst_int;
@@ -445,6 +447,12 @@ fn blit(state: State, data: BlitData) void {
             const color = applyScaleAndClamp(readFloat4(data.src_map, state.src_format), state, true);
             writeFloat4(color, packed_texel, state.dst_format);
         }
+    }
+
+    if (comptime base.config.soft_jit) {
+        const soft_device = SoftDevice.fromBase(owner);
+        if (jit.tryBlit(&soft_device.blitter_cache, owner.io(), state, data, clear_texel))
+            return;
     }
 
     for (@intCast(data.dst_offset_0.z)..@intCast(data.dst_offset_1.z)) |k| {

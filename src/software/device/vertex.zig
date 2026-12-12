@@ -12,7 +12,7 @@ const ExecutionDevice = @import("Device.zig");
 const SoftBufferView = @import("../SoftBufferView.zig");
 const SoftImageView = @import("../SoftImageView.zig");
 const SoftSampler = @import("../SoftSampler.zig");
-const blitter = @import("blitter.zig");
+const blitter = @import("blitter/blitter.zig");
 
 const VkError = base.VkError;
 const ir = shader_ir.ir;

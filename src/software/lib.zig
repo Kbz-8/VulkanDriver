@@ -7,6 +7,7 @@ pub const config = base.config;
 
 pub const Device = @import("device/Device.zig");
 pub const interpreter = @import("device/runtime/interpreter/interpreter.zig");
+pub const jet = if (config.soft_jit) @import("jet/jet.zig") else void;
 
 pub const SoftInstance = @import("SoftInstance.zig");
 pub const SoftDevice = @import("SoftDevice.zig");
@@ -88,6 +89,8 @@ comptime {
 test {
     std.testing.refAllDecls(Device);
     std.testing.refAllDecls(interpreter);
+    if (config.soft_jit)
+        std.testing.refAllDecls(jet);
     std.testing.refAllDecls(SoftBinarySemaphore);
     std.testing.refAllDecls(SoftBuffer);
     std.testing.refAllDecls(SoftBufferView);

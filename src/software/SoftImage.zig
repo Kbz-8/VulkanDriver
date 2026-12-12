@@ -54,7 +54,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 const base = @import("base");
 const lib = @import("lib.zig");
-const blitter = @import("device/blitter.zig");
+const blitter = @import("device/blitter/blitter.zig");
 const compressed = @import("device/compressed.zig");
 
 const F32x4 = blitter.F32x4;

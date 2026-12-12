@@ -24,7 +24,3 @@ pub const Entry = struct {
         }
     }
 };
-
-comptime {
-    if (enabled) _ = @import("test/test.zig");
-}

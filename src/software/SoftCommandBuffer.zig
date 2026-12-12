@@ -14,7 +14,7 @@ const SoftRenderPass = @import("SoftRenderPass.zig");
 
 const ExecutionDevice = @import("device/Device.zig");
 const Renderer = @import("device/Renderer.zig");
-const blitter = @import("device/blitter.zig");
+const blitter = @import("device/blitter/blitter.zig");
 
 const Self = @This();
 pub const Interface = base.CommandBuffer;

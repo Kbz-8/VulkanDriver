@@ -13,7 +13,7 @@ const SoftImage = @import("../../../SoftImage.zig");
 const SoftImageView = @import("../../../SoftImageView.zig");
 const SoftBuffer = @import("../../../SoftBuffer.zig");
 const SoftBufferView = @import("../../../SoftBufferView.zig");
-const blitter = @import("../../blitter.zig");
+const blitter = @import("../../blitter/blitter.zig");
 const SoftSampler = @import("../../../SoftSampler.zig");
 
 const ids = shader_ir.ir.id;

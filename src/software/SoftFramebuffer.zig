@@ -4,7 +4,7 @@ const base = @import("base");
 
 const VkError = base.VkError;
 
-const blitter = @import("device/blitter.zig");
+const blitter = @import("device/blitter/blitter.zig");
 
 const SoftImage = @import("SoftImage.zig");
 const SoftRenderPass = @import("SoftRenderPass.zig");

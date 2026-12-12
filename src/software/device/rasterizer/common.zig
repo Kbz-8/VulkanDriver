@@ -4,7 +4,7 @@ const base = @import("base");
 const zm = base.zm;
 const shader_types = @import("../../shader_types.zig");
 
-const blitter = @import("../blitter.zig");
+const blitter = @import("../blitter/blitter.zig");
 const Renderer = @import("../Renderer.zig");
 const simd = @import("../runtime/simd.zig");
 
