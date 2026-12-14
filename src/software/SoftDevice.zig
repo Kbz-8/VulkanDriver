@@ -84,14 +84,12 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
         .getDeviceGroupSurfacePresentModesKHR = getDeviceGroupSurfacePresentModesKHR,
     };
 
-    const blitter_cache = if (comptime base.config.soft_jit)
-        blitter_jit.Cache.init(allocator) catch return VkError.OutOfHostMemory
-    else {};
-
     self.* = .{
         .interface = interface,
-        .blitter_cache = blitter_cache,
+        .blitter_cache = if (comptime base.config.soft_jit) undefined else {},
     };
+    if (comptime base.config.soft_jit)
+        self.blitter_cache = blitter_jit.Cache.init(self.interface.host_allocator.allocator()) catch return VkError.OutOfHostMemory;
     initialized = true;
 
     try self.interface.createQueues(allocator, info);

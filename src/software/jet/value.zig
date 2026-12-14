@@ -495,6 +495,11 @@ pub fn Var(comptime T: type) type {
             const Elem = @typeInfo(T).vector.child;
             return emitInsertOp(T, self.b, .{ .reg = self.reg }, lane, self.b.readOperand(Elem, scalar));
         }
+
+        pub fn setLane(self: Self, comptime lane: u32, scalar: anytype) void {
+            const Elem = @typeInfo(T).vector.child;
+            emitInsertInto(T, self.b, self.reg, lane, self.b.readOperand(Elem, scalar));
+        }
     };
 }
 
@@ -1138,13 +1143,33 @@ fn emitCastOp(comptime From: type, comptime To: type, b: *Builder, src: Builder.
 }
 
 fn emitBitCastOp(comptime From: type, comptime To: type, b: *Builder, src: Builder.Operand(From)) Val(To) {
-    if (comptime (@sizeOf(From) != @sizeOf(To) or RegFor(From) != RegFor(To)))
-        @compileError("bitCast requires equal-sized types with the same register class");
+    if (comptime @sizeOf(From) != @sizeOf(To))
+        @compileError("bitCast requires equal-sized types");
 
-    return switch (src) {
-        .imm => |c| .{ .b = b, .storage = .{ .imm = @bitCast(c) } },
-        .reg => |r| .{ .b = b, .storage = .{ .reg = r } },
-    };
+    if (src == .imm)
+        return .{ .b = b, .storage = .{ .imm = @bitCast(src.imm) } };
+
+    if (comptime RegFor(From) == RegFor(To))
+        return .{ .b = b, .storage = .{ .reg = src.reg } };
+
+    const from_kind = comptime classify(From);
+    const to_kind = comptime classify(To);
+
+    if (comptime (from_kind == .gp_int and to_kind == .scalar_fp)) {
+        const dst = b.allocReg(To);
+        const op: asmjit.ops.UniOpVR = if (To == f32) .mov_u32 else .mov_u64;
+        b.emit(b.compiler.vecScalar(op, dst, src.reg, 0));
+        return .{ .b = b, .storage = .{ .reg = dst } };
+    }
+
+    if (comptime (from_kind == .scalar_fp and to_kind == .gp_int)) {
+        const dst = b.allocReg(To);
+        const op: asmjit.ops.UniOpVR = if (From == f32) .extract_u32 else .extract_u64;
+        b.emit(b.compiler.vecScalar(op, dst, src.reg, 0));
+        return .{ .b = b, .storage = .{ .reg = dst } };
+    }
+
+    @compileError("unsupported bitCast from " ++ @typeName(From) ++ " to " ++ @typeName(To));
 }
 
 fn emitRoundToIntOp(comptime From: type, comptime To: type, b: *Builder, src: Builder.Operand(From)) Val(To) {
@@ -1183,9 +1208,9 @@ fn emitSwizzleOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptim
 
     const src_reg = b.materialize(T, src);
     const dst = b.allocReg(T);
-    const imm: u32 = (@as(u32, order[3]) << 6) |
-        (@as(u32, order[2]) << 4) |
-        (@as(u32, order[1]) << 2) |
+    const imm: u32 = (@as(u32, order[3]) << 24) |
+        (@as(u32, order[2]) << 16) |
+        (@as(u32, order[1]) << 8) |
         @as(u32, order[0]);
     const op: asmjit.ops.UniOpVVI = if (info.vector.child == f32) .swizzle_f32x4 else .swizzle_u32x4;
     b.emit(b.compiler.vecUnaryImm(op, dst, src_reg, imm));
@@ -1221,9 +1246,15 @@ fn emitExtractOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptim
             if (comptime lane == 0) {
                 b.emit(b.compiler.vecUnary(.mov, dst, src_reg));
             } else if (comptime Elem == f32) {
-                b.emit(b.compiler.vecUnaryImm(.swizzle_f32x4, dst, src_reg, lane));
+                const tmp = b.allocReg(@Vector(4, f32));
+                const imm: u32 = (lane << 24) | (lane << 16) | (lane << 8) | lane;
+                b.emit(b.compiler.vecUnaryImm(.swizzle_f32x4, tmp, src_reg, imm));
+                b.emit(b.compiler.vecUnary(.mov, dst, tmp));
             } else {
-                b.emit(b.compiler.vecUnaryImm(.swizzle_f64x2, dst, src_reg, lane));
+                const tmp = b.allocReg(@Vector(2, f64));
+                const imm: u32 = (lane << 8) | lane;
+                b.emit(b.compiler.vecUnaryImm(.swizzle_f64x2, tmp, src_reg, imm));
+                b.emit(b.compiler.vecUnary(.mov, dst, tmp));
             }
         },
         else => unreachable,
@@ -1231,7 +1262,7 @@ fn emitExtractOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptim
     return .{ .b = b, .storage = .{ .reg = dst } };
 }
 
-fn emitInsertOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptime lane: u32, scalar: Builder.Operand(@typeInfo(T).vector.child)) Val(T) {
+fn emitInsertInto(comptime T: type, b: *Builder, dst: asmjit.Vec, comptime lane: u32, scalar: Builder.Operand(@typeInfo(T).vector.child)) void {
     const info = @typeInfo(T);
     if (comptime (info != .vector or vecWidthFor(T) != .b128))
         @compileError("insert requires a 128-bit vector");
@@ -1239,9 +1270,6 @@ fn emitInsertOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptime
         @compileError("insert lane index out of bounds");
 
     const Elem = info.vector.child;
-    const dst = b.allocReg(T);
-    b.copyInto(T, dst, src);
-
     switch (comptime classify(Elem)) {
         .gp_int => {
             const scalar_reg = b.materialize(Elem, scalar);
@@ -1268,5 +1296,17 @@ fn emitInsertOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptime
         },
         else => unreachable,
     }
+}
+
+fn emitInsertOp(comptime T: type, b: *Builder, src: Builder.Operand(T), comptime lane: u32, scalar: Builder.Operand(@typeInfo(T).vector.child)) Val(T) {
+    const info = @typeInfo(T);
+    if (comptime (info != .vector or vecWidthFor(T) != .b128))
+        @compileError("insert requires a 128-bit vector");
+    if (comptime (lane >= info.vector.len))
+        @compileError("insert lane index out of bounds");
+
+    const dst = b.allocReg(T);
+    b.copyInto(T, dst, src);
+    emitInsertInto(T, b, dst, lane, scalar);
     return .{ .b = b, .storage = .{ .reg = dst } };
 }
