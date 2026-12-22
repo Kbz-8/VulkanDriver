@@ -100,6 +100,12 @@ const implementations = [_]ImplementationDesc{
         .custom = null,
         .install = installPsvk,
     },
+    .{
+        .name = "rocket",
+        .root_source_file = "src/ariane/lib.zig",
+        .vulkan_version = .{ .major = 1, .minor = 0, .patch = 0 },
+        .custom = customRocket,
+    },
 };
 
 const RunningMode = enum {
@@ -853,4 +859,22 @@ fn installPsvk(b: *std.Build, _: *const ImplementationDesc, lib: *Step.Compile) 
     const suprx = create_suprx.addOutputFileArg("vulkan_psvk.suprx");
 
     return &b.addInstallLibFile(suprx, "vulkan_psvk.suprx").step;
+}
+
+// Rocket specialized functions
+
+fn customRocket(
+    _: *std.Build,
+    _: *Step.Options,
+    _: *Step.Compile,
+    lib_mod: *std.Build.Module,
+    _: *std.Build.Module,
+    _: *std.Build.Module,
+    _: *std.Build.Module,
+    shader_ir_mod: *std.Build.Module,
+    _: std.Build.ResolvedTarget,
+    _: std.builtin.OptimizeMode,
+    _: bool,
+) !void {
+    lib_mod.addImport("shader_ir", shader_ir_mod);
 }

@@ -42,6 +42,7 @@ pub fn create(allocator: std.mem.Allocator, infos: *const vk.InstanceCreateInfo)
 
     self.allocator = std.heap.smp_allocator;
     self.threaded = std.Io.Threaded.init(self.allocator, .{});
+    errdefer self.threaded.deinit();
     self.io_impl = self.threaded.io();
 
     self.interface = try base.Instance.init(allocator, infos);
