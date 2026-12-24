@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const zm = base.zm;
 const compressed = @import("../compressed.zig");
 const jit = if (base.config.soft_jit) @import("jit.zig") else void;

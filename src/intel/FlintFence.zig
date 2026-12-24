@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const kmd = @import("kmd.zig");
 
 const VkError = base.VkError;

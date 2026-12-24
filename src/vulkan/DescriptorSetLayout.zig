@@ -3,10 +3,10 @@ const vk = @import("vulkan");
 
 const VulkanAllocator = @import("VulkanAllocator.zig");
 
-const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
-const VkError = @import("error_set.zig").VkError;
 const Device = @import("Device.zig");
+const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
 const Sampler = @import("Sampler.zig");
+const VkError = @import("error_set.zig").VkError;
 
 const Self = @This();
 pub const ObjectType: vk.ObjectType = .descriptor_set_layout;

@@ -1,10 +1,10 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
+const RocketPhysicalDevice = @import("RocketPhysicalDevice.zig");
 const protocol = @import("protocol.zig");
 const transport = @import("transport.zig");
-const RocketPhysicalDevice = @import("RocketPhysicalDevice.zig");
 
 const Dispatchable = base.Dispatchable;
 
@@ -13,13 +13,29 @@ const VkError = base.VkError;
 const Self = @This();
 
 pub const Interface = base.Instance;
-pub const extensions = [_]vk.ExtensionProperties{};
 
 interface: Interface,
 host_allocator: base.VulkanAllocator,
 threaded: std.Io.Threaded,
 io_impl: std.Io,
 allocator: std.mem.Allocator,
+
+fn castExtension(comptime ext: vk.ApiInfo) vk.ExtensionProperties {
+    var props: vk.ExtensionProperties = .{
+        .extension_name = @splat(0),
+        .spec_version = @bitCast(ext.version),
+    };
+    @memcpy(props.extension_name[0..ext.name.len], ext.name);
+    return props;
+}
+
+pub const extensions = [_]vk.ExtensionProperties{
+    castExtension(vk.extensions.khr_get_physical_device_properties_2),
+    // castExtension(vk.extensions.khr_surface),
+    // castExtension(vk.extensions.khr_wayland_surface),
+    // castExtension(vk.extensions.khr_xlib_surface),
+    // castExtension(vk.extensions.khr_xcb_surface),
+};
 
 pub fn create(allocator: std.mem.Allocator, info: *const vk.InstanceCreateInfo) VkError!*Interface {
     const self = allocator.create(Self) catch return VkError.OutOfHostMemory;
@@ -106,7 +122,7 @@ fn requestPhysicalDevices(interface: *Interface, allocator: std.mem.Allocator, _
         },
     }
 
-    const physical_device = try RocketPhysicalDevice.create(allocator, interface, connection);
+    const physical_device = try RocketPhysicalDevice.create(allocator, interface, connection, reply.session_id, reply.max_vram_size, reply.wave_width);
     errdefer physical_device.interface.release(allocator) catch @panic("Caught an error while handling an error");
 
     const dispatchable = try Dispatchable(base.PhysicalDevice).wrap(allocator, &physical_device.interface);

@@ -1,8 +1,8 @@
+const SoftBufferView = @import("../../SoftBufferView.zig");
+const SoftImageView = @import("../../SoftImageView.zig");
+const SoftSampler = @import("../../SoftSampler.zig");
 const bc = @import("bytecode.zig");
 const simd = @import("simd.zig");
-const SoftImageView = @import("../../SoftImageView.zig");
-const SoftBufferView = @import("../../SoftBufferView.zig");
-const SoftSampler = @import("../../SoftSampler.zig");
 
 const LaneMask = simd.LaneMask;
 

@@ -1,8 +1,8 @@
 const std = @import("std");
 const asmjit = @import("asmjit");
-const value = @import("value.zig");
-const pointer = @import("pointer.zig");
 const control = @import("control.zig");
+const pointer = @import("pointer.zig");
+const value = @import("value.zig");
 
 pub const Error = asmjit.Error || error{
     ScopeStackOverflow,

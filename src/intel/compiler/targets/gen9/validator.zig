@@ -1,9 +1,9 @@
 const std = @import("std");
-const compute = @import("compute/compute.zig");
-const shared = @import("../../ir/validator.zig");
 const instruction = @import("../../ir/instruction.zig");
 const operand = @import("../../ir/operand.zig");
 const program_ir = @import("../../ir/program.zig");
+const shared = @import("../../ir/validator.zig");
+const compute = @import("compute/compute.zig");
 
 pub const Error = shared.Error || compute.Error || error{
     UnsupportedGeneration,

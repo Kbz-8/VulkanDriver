@@ -1,8 +1,7 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
-const PsvkQueue = @import("PsvkQueue.zig");
 const PsvkBinarySemaphore = @import("PsvkBinarySemaphore.zig");
 const PsvkBuffer = @import("PsvkBuffer.zig");
 const PsvkBufferView = @import("PsvkBufferView.zig");
@@ -19,6 +18,7 @@ const PsvkPipeline = @import("PsvkPipeline.zig");
 const PsvkPipelineCache = @import("PsvkPipelineCache.zig");
 const PsvkPipelineLayout = @import("PsvkPipelineLayout.zig");
 const PsvkQueryPool = @import("PsvkQueryPool.zig");
+const PsvkQueue = @import("PsvkQueue.zig");
 const PsvkRenderPass = @import("PsvkRenderPass.zig");
 const PsvkSampler = @import("PsvkSampler.zig");
 const PsvkShaderModule = @import("PsvkShaderModule.zig");

@@ -1,8 +1,7 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
-const RocketQueue = @import("RocketQueue.zig");
 const RocketBinarySemaphore = @import("RocketBinarySemaphore.zig");
 const RocketBuffer = @import("RocketBuffer.zig");
 const RocketBufferView = @import("RocketBufferView.zig");
@@ -15,10 +14,12 @@ const RocketFence = @import("RocketFence.zig");
 const RocketFramebuffer = @import("RocketFramebuffer.zig");
 const RocketImage = @import("RocketImage.zig");
 const RocketImageView = @import("RocketImageView.zig");
+const RocketPhysicalDevice = @import("RocketPhysicalDevice.zig");
 const RocketPipeline = @import("RocketPipeline.zig");
 const RocketPipelineCache = @import("RocketPipelineCache.zig");
 const RocketPipelineLayout = @import("RocketPipelineLayout.zig");
 const RocketQueryPool = @import("RocketQueryPool.zig");
+const RocketQueue = @import("RocketQueue.zig");
 const RocketRenderPass = @import("RocketRenderPass.zig");
 const RocketSampler = @import("RocketSampler.zig");
 const RocketShaderModule = @import("RocketShaderModule.zig");
@@ -29,10 +30,26 @@ const Self = @This();
 pub const Interface = base.Device;
 
 interface: Interface,
+physical_device: *RocketPhysicalDevice,
+
+pub fn fromBase(interface: *Interface) *Self {
+    return @alignCast(@fieldParentPtr("interface", interface));
+}
 
 pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, allocator: std.mem.Allocator, info: *const vk.DeviceCreateInfo) VkError!*Self {
     const self = allocator.create(Self) catch return VkError.OutOfHostMemory;
-    errdefer allocator.destroy(self);
+    var initialized = false;
+    errdefer {
+        if (initialized) {
+            self.interface.destroy(allocator) catch @panic("Caught an error while handling an error");
+        } else {
+            allocator.destroy(self);
+        }
+    }
+
+    const rocket_physical_device: *RocketPhysicalDevice = @alignCast(@fieldParentPtr("interface", physical_device));
+    try rocket_physical_device.acquireVram();
+    errdefer if (!initialized) rocket_physical_device.releaseVram();
 
     var interface = try Interface.init(allocator, instance, physical_device, info);
 
@@ -70,7 +87,9 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
 
     self.* = .{
         .interface = interface,
+        .physical_device = rocket_physical_device,
     };
+    initialized = true;
 
     try self.interface.createQueues(allocator, info);
 
@@ -79,12 +98,14 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
 
 pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) VkError!void {
     const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
-
+    self.physical_device.releaseVram();
     allocator.destroy(self);
 }
 
 pub fn allocateMemory(interface: *Interface, allocator: std.mem.Allocator, info: *const vk.MemoryAllocateInfo) VkError!*base.DeviceMemory {
-    return &(try RocketDeviceMemory.create(@as(*Self, @alignCast(@fieldParentPtr("interface", interface))), allocator, info.allocation_size, info.memory_type_index)).interface;
+    const self = fromBase(interface);
+    const device_memory = try RocketDeviceMemory.create(self, allocator, info.allocation_size, info.memory_type_index);
+    return &device_memory.interface;
 }
 
 pub fn createBuffer(interface: *Interface, allocator: std.mem.Allocator, info: *const vk.BufferCreateInfo) VkError!*base.Buffer {

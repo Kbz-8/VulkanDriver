@@ -1,9 +1,9 @@
 const std = @import("std");
-const ids = @import("id.zig");
-const types = @import("type.zig");
 const constants = @import("constant.zig");
-const values = @import("value.zig");
+const ids = @import("id.zig");
 const instructions = @import("instruction.zig");
+const types = @import("type.zig");
+const values = @import("value.zig");
 
 pub const Stage = enum {
     vertex,

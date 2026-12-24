@@ -1,10 +1,10 @@
 //! This file contains all exported Vulkan entrypoints.
 
 const std = @import("std");
-const vk = @import("vulkan");
-const root = @import("root");
-const lib = @import("lib.zig");
 const builtin = @import("builtin");
+const root = @import("root");
+const vk = @import("vulkan");
+const lib = @import("lib.zig");
 
 const logger = lib.logger;
 const errors = lib.errors;

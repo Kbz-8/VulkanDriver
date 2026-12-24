@@ -2,8 +2,8 @@ const std = @import("std");
 const device = @import("../../../device.zig");
 const ir_instruction = @import("../../../ir/instruction.zig");
 const operand = @import("../../../ir/operand.zig");
-const message_descriptor = @import("message_descriptor.zig");
 const eu = @import("eu.zig");
+const message_descriptor = @import("message_descriptor.zig");
 
 pub const Error = error{
     UnsupportedExecutionSize,

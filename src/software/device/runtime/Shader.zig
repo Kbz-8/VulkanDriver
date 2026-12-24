@@ -3,8 +3,8 @@ const base = @import("base");
 const shader_ir = @import("shader_ir");
 
 const Program = @import("Program.zig");
-const Interpreter = @import("interpreter/Runtime.zig");
 const execution = @import("execution.zig");
+const Interpreter = @import("interpreter/Runtime.zig");
 const jit = @import("jit/jit.zig");
 
 const VkError = base.VkError;

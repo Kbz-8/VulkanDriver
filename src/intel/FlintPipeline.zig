@@ -1,9 +1,9 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
 const shader_ir = @import("shader_ir");
-const compiler = @import("compiler/compiler.zig");
+const vk = @import("vulkan");
 const FlintPhysicalDevice = @import("FlintPhysicalDevice.zig");
+const compiler = @import("compiler/compiler.zig");
 
 const VkError = base.VkError;
 

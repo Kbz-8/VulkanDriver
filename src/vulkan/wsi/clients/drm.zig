@@ -2,8 +2,8 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const lib = @import("../../lib.zig");
 const drm = @import("drm");
+const lib = @import("../../lib.zig");
 
 const VkError = lib.VkError;
 const ioctl = std.os.linux.IOCTL;

@@ -1,6 +1,8 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
+
+const RocketPhysicalDevice = @import("RocketPhysicalDevice.zig");
 
 const VkError = base.VkError;
 
@@ -14,6 +16,7 @@ pub fn create(device: *base.Device, allocator: std.mem.Allocator, info: *const v
     errdefer allocator.destroy(self);
 
     var interface = try Interface.init(device, allocator, info);
+    interface.allowed_memory_types = .{ .mask = RocketPhysicalDevice.all_memory_type_bits };
 
     interface.vtable = &.{
         .destroy = destroy,
@@ -38,11 +41,11 @@ pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) void {
     allocator.destroy(self);
 }
 
-pub fn getMemoryRequirements(_: *Interface, requirements: *vk.MemoryRequirements) VkError!void {
+pub fn getMemoryRequirements(interface: *Interface, requirements: *vk.MemoryRequirements) VkError!void {
     requirements.* = .{
         .size = 1,
         .alignment = 1,
-        .memory_type_bits = 1,
+        .memory_type_bits = interface.allowed_memory_types.mask,
     };
 }
 

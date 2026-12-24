@@ -1,8 +1,8 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const lib = @import("../lib.zig");
-const metal = @import("clients/metal.zig");
 const PresentImage = @import("PresentImage.zig");
+const metal = @import("clients/metal.zig");
 
 const VkError = lib.VkError;
 const Instance = lib.Instance;

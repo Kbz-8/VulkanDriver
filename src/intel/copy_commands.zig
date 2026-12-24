@@ -1,11 +1,11 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const kmd = @import("kmd.zig");
 
 const VkError = base.VkError;
-const FlintImage = @import("FlintImage.zig");
 const FlintCommandBuffer = @import("FlintCommandBuffer.zig");
+const FlintImage = @import("FlintImage.zig");
 const MemoryRange = @import("MemoryRange.zig");
 
 pub fn emitLinearCopy(cmd: *FlintCommandBuffer, src: MemoryRange, dst: MemoryRange) VkError!void {

@@ -1,7 +1,7 @@
 const std = @import("std");
+const Builder = @import("Builder.zig");
 const ids = @import("id.zig");
 const module_ir = @import("module.zig");
-const Builder = @import("Builder.zig");
 const validator = @import("validator/validator.zig");
 const visitor = @import("visitor.zig");
 

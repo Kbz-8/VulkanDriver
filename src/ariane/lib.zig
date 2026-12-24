@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 pub const base = @import("base");
+const vk = @import("vulkan");
 
 pub const config = base.config;
 

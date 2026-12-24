@@ -1,7 +1,7 @@
 const std = @import("std");
 const shader_ir = @import("shader_ir");
-const bc = @import("bytecode.zig");
 const RegisterAllocator = @import("RegisterAllocator.zig");
+const bc = @import("bytecode.zig");
 
 const ir = shader_ir.ir;
 const ids = ir.id;

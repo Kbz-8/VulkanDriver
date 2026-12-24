@@ -1,7 +1,7 @@
 const asmjit = @import("asmjit");
 const Program = @import("../Program.zig");
-const Entry = @import("jit.zig").Entry;
 const Lowerer = @import("Lowerer.zig");
+const Entry = @import("jit.zig").Entry;
 
 const Self = @This();
 

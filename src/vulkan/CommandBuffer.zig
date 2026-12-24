@@ -3,8 +3,8 @@ const vk = @import("vulkan");
 const lib = @import("lib.zig");
 
 const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
-const VkError = @import("error_set.zig").VkError;
 const VulkanAllocator = @import("VulkanAllocator.zig");
+const VkError = @import("error_set.zig").VkError;
 
 const Buffer = @import("Buffer.zig");
 const CommandPool = @import("CommandPool.zig");

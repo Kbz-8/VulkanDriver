@@ -3,9 +3,9 @@ const vk = @import("vulkan");
 const root = @import("lib.zig");
 const utils = @import("utils.zig");
 
+const Device = @import("Device.zig");
 const Instance = @import("Instance.zig");
 const VkError = @import("error_set.zig").VkError;
-const Device = @import("Device.zig");
 const SurfaceKHR = @import("wsi/SurfaceKHR.zig");
 
 const Self = @This();

@@ -1,7 +1,7 @@
 const std = @import("std");
 
-const Builder = @import("../../../ir/Builder.zig");
 const device = @import("../../../device.zig");
+const Builder = @import("../../../ir/Builder.zig");
 const ids = @import("../../../ir/id.zig");
 const instruction = @import("../../../ir/instruction.zig");
 const operand = @import("../../../ir/operand.zig");

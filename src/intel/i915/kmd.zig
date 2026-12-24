@@ -1,9 +1,9 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
-const _i915 = @import("i915.zig");
 const common_kmd = @import("../kmd.zig");
+const _i915 = @import("i915.zig");
 
 const VkError = base.VkError;
 

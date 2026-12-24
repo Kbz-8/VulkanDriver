@@ -1,7 +1,7 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
 const shader_ir = @import("shader_ir");
+const vk = @import("vulkan");
 const shader_types = @import("shader_types.zig");
 
 const VkError = base.VkError;

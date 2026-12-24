@@ -1,4 +1,5 @@
 const std = @import("std");
+const device = @import("../device.zig");
 const Builder = @import("../ir/Builder.zig");
 const ids = @import("../ir/id.zig");
 const instruction = @import("../ir/instruction.zig");
@@ -6,7 +7,6 @@ const operand = @import("../ir/operand.zig");
 const program_ir = @import("../ir/program.zig");
 const pseudo = @import("../ir/pseudo.zig");
 const validator = @import("../ir/validator.zig");
-const device = @import("../device.zig");
 
 pub const Error = std.mem.Allocator.Error || error{
     InvalidProgram,

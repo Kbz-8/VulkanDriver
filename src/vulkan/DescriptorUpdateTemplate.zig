@@ -1,11 +1,11 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const VkError = @import("error_set.zig").VkError;
-const Device = @import("Device.zig");
 const DescriptorSet = @import("DescriptorSet.zig");
 const DescriptorSetLayout = @import("DescriptorSetLayout.zig");
+const Device = @import("Device.zig");
 const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
+const VkError = @import("error_set.zig").VkError;
 
 const Self = @This();
 pub const ObjectType: vk.ObjectType = .descriptor_update_template;

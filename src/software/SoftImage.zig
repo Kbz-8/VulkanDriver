@@ -51,11 +51,11 @@
 //! ```
 
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
-const lib = @import("lib.zig");
+const vk = @import("vulkan");
 const blitter = @import("device/blitter/blitter.zig");
 const compressed = @import("device/compressed.zig");
+const lib = @import("lib.zig");
 
 const F32x4 = blitter.F32x4;
 const U32x4 = blitter.U32x4;

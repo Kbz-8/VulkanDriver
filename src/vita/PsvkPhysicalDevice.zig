@@ -1,9 +1,9 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
-const lib = @import("lib.zig");
 const PsvkDevice = @import("PsvkDevice.zig");
+const lib = @import("lib.zig");
 
 const VkError = base.VkError;
 

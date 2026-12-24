@@ -1,8 +1,8 @@
 const std = @import("std");
 
-const eu = @import("eu_encoder.zig");
 const ids = @import("../../../ir/id.zig");
 const program_ir = @import("../../../ir/program.zig");
+const eu = @import("eu_encoder.zig");
 
 pub const Error = std.mem.Allocator.Error || eu.Error || error{
     InvalidProgram,

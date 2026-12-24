@@ -1,9 +1,9 @@
 const std = @import("std");
 const base = @import("base");
 
+const fragment = @import("../fragment.zig");
 const common = @import("common.zig");
 const edge_function = @import("edge_function.zig");
-const fragment = @import("../fragment.zig");
 
 const Renderer = @import("../Renderer.zig");
 const VkError = base.VkError;

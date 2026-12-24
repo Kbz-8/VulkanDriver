@@ -1,8 +1,8 @@
 const std = @import("std");
 const asmjit = @import("asmjit");
+const Program = @import("../Program.zig");
 const bc = @import("../bytecode.zig");
 const simd = @import("../simd.zig");
-const Program = @import("../Program.zig");
 
 const Self = @This();
 const max_work = 4096;

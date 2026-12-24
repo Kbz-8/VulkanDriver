@@ -1,9 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const VkError = @import("error_set.zig").VkError;
-const DeviceMemory = @import("DeviceMemory.zig");
 const Device = @import("Device.zig");
+const DeviceMemory = @import("DeviceMemory.zig");
+const VkError = @import("error_set.zig").VkError;
 
 const Self = @This();
 pub const ObjectType: vk.ObjectType = .buffer;

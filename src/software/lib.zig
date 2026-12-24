@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 pub const base = @import("base");
+const vk = @import("vulkan");
 
 pub const c = @import("soft_c");
 pub const config = base.config;
@@ -9,8 +9,8 @@ pub const Device = @import("device/Device.zig");
 pub const interpreter = @import("device/runtime/interpreter/interpreter.zig");
 pub const jet = if (config.soft_jit) @import("jet/jet.zig") else void;
 
-pub const SoftInstance = @import("SoftInstance.zig");
 pub const SoftDevice = @import("SoftDevice.zig");
+pub const SoftInstance = @import("SoftInstance.zig");
 pub const SoftPhysicalDevice = @import("SoftPhysicalDevice.zig");
 pub const SoftQueue = @import("SoftQueue.zig");
 

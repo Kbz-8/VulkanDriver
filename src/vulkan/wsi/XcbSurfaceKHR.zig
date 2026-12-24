@@ -2,8 +2,8 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const lib = @import("../lib.zig");
-const xcb = @import("clients/xcb.zig");
 const PresentImage = @import("PresentImage.zig");
+const xcb = @import("clients/xcb.zig");
 const scale = @import("scale.zig");
 
 const VkError = lib.VkError;

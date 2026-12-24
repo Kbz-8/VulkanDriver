@@ -1,16 +1,16 @@
 const std = @import("std");
-const vk = @import("vulkan");
 pub const base = @import("base");
+const vk = @import("vulkan");
 
 pub const c = @import("phi_c");
 pub const proto = @import("phi_protocol_c");
 pub const config = base.config;
 pub const mic = @import("miclib");
-pub const scif = @import("scif.zig");
 pub const compiler = @import("compiler/compiler.zig");
+pub const scif = @import("scif.zig");
 
-pub const PhiInstance = @import("PhiInstance.zig");
 pub const PhiDevice = @import("PhiDevice.zig");
+pub const PhiInstance = @import("PhiInstance.zig");
 pub const PhiPhysicalDevice = @import("PhiPhysicalDevice.zig");
 pub const PhiQueue = @import("PhiQueue.zig");
 pub const PhiTransport = @import("PhiTransport.zig");

@@ -1,7 +1,7 @@
 const std = @import("std");
+const base = @import("base");
 const vk = @import("vulkan");
 const SoftDevice = @import("SoftDevice.zig");
-const base = @import("base");
 
 const VkError = base.VkError;
 

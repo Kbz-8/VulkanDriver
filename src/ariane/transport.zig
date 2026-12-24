@@ -1,6 +1,9 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const posix = std.posix;
 const system = posix.system;
+
+var shm_name_counter: std.atomic.Value(u32) = .init(0);
 
 pub const TransportError = error{
     PathTooLong,
@@ -59,14 +62,65 @@ pub fn closeFd(fd: posix.fd_t) void {
     _ = system.close(fd);
 }
 
+/// Creates an anonymous shared-memory file descriptor sized to `size` bytes.
+/// The caller owns the returned descriptor and must close it with `closeFd`.
+pub fn createSharedFd(size: usize) TransportError!posix.fd_t {
+    if (size == 0) return TransportError.InvalidSize;
+    const file_size = std.math.cast(posix.off_t, size) orelse return TransportError.InvalidSize;
+
+    const fd: posix.fd_t = switch (builtin.os.tag) {
+        .linux => posix.memfd_createZ("ape_rocket_shm", std.os.linux.MFD.CLOEXEC) catch return TransportError.IoFailed,
+        else => blk: {
+            const pid: u32 = @bitCast(@as(i32, @intCast(system.getpid())));
+            const open_flags: c_int = @bitCast(posix.O{
+                .ACCMODE = .RDWR,
+                .CREAT = true,
+                .EXCL = true,
+            });
+            const mode = if (comptime builtin.os.tag.isDarwin()) @as(c_uint, 0o600) else @as(std.c.mode_t, 0o600);
+
+            var attempt: usize = 0;
+            while (attempt < 32) : (attempt += 1) {
+                const seq = shm_name_counter.fetchAdd(1, .monotonic);
+                var name_buf: [31]u8 = @splat(0);
+                const written = std.fmt.bufPrint(name_buf[0 .. name_buf.len - 1], "/ar_{x}_{x}", .{ pid, seq }) catch return TransportError.PathTooLong;
+                name_buf[written.len] = 0;
+                const name: [*:0]const u8 = @ptrCast(&name_buf);
+                const rc = std.c.shm_open(name, open_flags, mode);
+                if (rc >= 0) {
+                    _ = std.c.shm_unlink(name);
+                    break :blk rc;
+                }
+                if (posix.errno(rc) != .EXIST) return TransportError.IoFailed;
+            }
+            return TransportError.IoFailed;
+        },
+    };
+    errdefer closeFd(fd);
+
+    if (comptime builtin.os.tag != .linux) {
+        if (@hasDecl(posix.F, "SETFD") and @hasDecl(posix, "FD_CLOEXEC")) {
+            _ = system.fcntl(fd, posix.F.SETFD, @as(c_int, posix.FD_CLOEXEC));
+        }
+    }
+
+    while (true) {
+        const trunc_rc = system.ftruncate(fd, file_size);
+        const err = posix.errno(trunc_rc);
+        if (err == .INTR) continue;
+        if (err != .SUCCESS) return TransportError.IoFailed;
+        break;
+    }
+
+    return fd;
+}
+
 pub const MappedRegion = struct {
     slice: []align(std.heap.page_size_min) u8,
 
     /// Maps `size` bytes from a shared-memory file descriptor with read/write access
-    /// and closes `fd` (POSIX keeps the mapping alive after closing the descriptor).
-    pub fn mapSharedFd(fd: posix.fd_t, size: usize) TransportError!MappedRegion {
-        defer closeFd(fd);
-
+    /// without closing `fd` (useful when the caller still needs to send `fd` via SCM_RIGHTS).
+    pub fn mapSharedFdKeepOpen(fd: posix.fd_t, size: usize) TransportError!MappedRegion {
         if (size == 0) return TransportError.InvalidSize;
 
         const slice = posix.mmap(null, size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, fd, 0) catch return TransportError.MapFailed;
@@ -74,6 +128,13 @@ pub const MappedRegion = struct {
         return .{
             .slice = slice,
         };
+    }
+
+    /// Maps `size` bytes from a shared-memory file descriptor with read/write access
+    /// and closes `fd` (POSIX keeps the mapping alive after closing the descriptor).
+    pub fn mapSharedFd(fd: posix.fd_t, size: usize) TransportError!MappedRegion {
+        defer closeFd(fd);
+        return mapSharedFdKeepOpen(fd, size);
     }
 
     pub fn unmap(self: *MappedRegion) void {
@@ -285,3 +346,37 @@ pub const Connection = struct {
         }
     }
 };
+
+test "[Rocket/transport] createSharedFd and SCM_RIGHTS share memory across mappings" {
+    try std.testing.expectError(TransportError.InvalidSize, createSharedFd(0));
+
+    var fds: [2]posix.fd_t = undefined;
+    const rc = system.socketpair(posix.AF.UNIX, posix.SOCK.STREAM, 0, &fds);
+    try std.testing.expectEqual(posix.E.SUCCESS, posix.errno(rc));
+
+    var client: Connection = .{ .fd = fds[0] };
+    defer client.close();
+    var server: Connection = .{ .fd = fds[1] };
+    defer server.close();
+
+    const region_size: usize = 64 * 1024;
+    const shared_fd = try createSharedFd(region_size);
+    defer closeFd(shared_fd);
+
+    var host_region = try MappedRegion.mapSharedFdKeepOpen(shared_fd, region_size);
+    defer host_region.unmap();
+
+    const tag = "ARIANE_SHM";
+    try client.sendAllWithFd(tag, shared_fd);
+
+    var recv_buf: [tag.len]u8 = undefined;
+    const received_fd = (try server.recvAllWithFd(&recv_buf)) orelse return error.MissingFd;
+    try std.testing.expectEqualStrings(tag, &recv_buf);
+
+    var peer_region = try MappedRegion.mapSharedFd(received_fd, region_size);
+    defer peer_region.unmap();
+
+    const payload = "gen1-mercure-vram";
+    @memcpy(host_region.slice[4096..][0..payload.len], payload);
+    try std.testing.expectEqualStrings(payload, peer_region.slice[4096..][0..payload.len]);
+}

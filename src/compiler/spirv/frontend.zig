@@ -13,8 +13,8 @@
 
 pub const Parser = @import("Parser.zig");
 pub const SourceModule = @import("SourceModule.zig");
-pub const translator = @import("translator.zig");
 pub const spec = @import("spirv.zig");
+pub const translator = @import("translator.zig");
 
 test {
     _ = Parser;

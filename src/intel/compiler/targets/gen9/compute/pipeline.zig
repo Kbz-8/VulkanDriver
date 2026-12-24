@@ -3,22 +3,22 @@ const shader_ir = @import("shader_ir").ir;
 
 const device = @import("../../../device.zig");
 const program_ir = @import("../../../ir/program.zig");
-const common_ir = @import("../../../lower/common_ir.zig");
 const block_arguments = @import("../../../lower/block_arguments.zig");
+const common_ir = @import("../../../lower/common_ir.zig");
 const parallel_copies = @import("../../../lower/parallel_copies.zig");
 const flag_allocation = @import("../flag_allocation.zig");
 const register_allocation = @import("../register_allocation.zig");
 
-const compute = @import("compute.zig");
 const abi = @import("abi.zig");
 const array_length_lowering = @import("array_length_lowering.zig");
+const compute = @import("compute.zig");
 const kernel_encoder = @import("kernel_encoder.zig");
 const message_addresses = @import("message_addresses.zig");
 const message_lowering = @import("message_lowering.zig");
 const message_payloads = @import("message_payloads.zig");
+const regions = @import("regions.zig");
 const resource_layout = @import("resource_layout.zig");
 const resource_lowering = @import("resource_lowering.zig");
-const regions = @import("regions.zig");
 const system_values = @import("system_values.zig");
 
 pub const Error = common_ir.Error ||

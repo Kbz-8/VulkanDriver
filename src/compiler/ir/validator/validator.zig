@@ -1,8 +1,8 @@
 const std = @import("std");
 const ids = @import("../id.zig");
-const type_ir = @import("../type.zig");
 const inst_ir = @import("../instruction.zig");
 const module_ir = @import("../module.zig");
+const type_ir = @import("../type.zig");
 
 const dominance = @import("dominance.zig");
 

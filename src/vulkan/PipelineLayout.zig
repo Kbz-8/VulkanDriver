@@ -2,8 +2,8 @@ const std = @import("std");
 const vk = @import("vulkan");
 const lib = @import("lib.zig");
 
-const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
 const DescriptorSetLayout = @import("DescriptorSetLayout.zig");
+const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
 
 const VkError = @import("error_set.zig").VkError;
 

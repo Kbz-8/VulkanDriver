@@ -2,8 +2,8 @@ const std = @import("std");
 const CodeBuffer = @import("../code_buffer.zig").CodeBuffer;
 const Error = @import("../errors.zig").Error;
 const encoding = @import("encoding.zig");
-const registers = @import("registers.zig");
 const instruction = @import("instruction.zig");
+const registers = @import("registers.zig");
 
 pub const Encoder = struct {
     const Self = @This();

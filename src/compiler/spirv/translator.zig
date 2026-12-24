@@ -1,16 +1,16 @@
 const std = @import("std");
 const builtin_info = @import("builtin");
+const ir = @import("../ir/ir.zig");
 const Parser = @import("Parser.zig");
 const SourceModule = @import("SourceModule.zig");
+const atomic_lowering = @import("atomic.zig");
+const bit_field_lowering = @import("bit_field.zig");
 const extensions = @import("extensions/extensions.zig");
 const glsl_std_450 = @import("extensions/glsl_std_450/glsl_std_450.zig");
-const spirv = @import("spirv.zig");
-const ir = @import("../ir/ir.zig");
 const matrix_lowering = @import("matrix.zig");
-const vector_lowering = @import("vector.zig");
-const bit_field_lowering = @import("bit_field.zig");
-const atomic_lowering = @import("atomic.zig");
 const specialization_folding = @import("specialization.zig");
+const spirv = @import("spirv.zig");
+const vector_lowering = @import("vector.zig");
 
 pub const SpecializationValue = struct {
     constant_id: u32,

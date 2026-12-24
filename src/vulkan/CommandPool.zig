@@ -1,9 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const VkError = @import("error_set.zig").VkError;
-const VulkanAllocator = @import("VulkanAllocator.zig");
 const Dispatchable = @import("Dispatchable.zig").Dispatchable;
+const VulkanAllocator = @import("VulkanAllocator.zig");
+const VkError = @import("error_set.zig").VkError;
 
 const CommandBuffer = @import("CommandBuffer.zig");
 const Device = @import("Device.zig");

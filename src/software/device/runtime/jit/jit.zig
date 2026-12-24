@@ -1,7 +1,7 @@
 const std = @import("std");
+const RegisterFile = @import("../RegisterFile.zig");
 const bc = @import("../bytecode.zig");
 const simd = @import("../simd.zig");
-const RegisterFile = @import("../RegisterFile.zig");
 
 pub const enabled = @import("base").config.soft_jit;
 pub const Kernel = if (enabled) @import("Kernel.zig") else void;

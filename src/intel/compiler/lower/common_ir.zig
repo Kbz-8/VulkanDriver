@@ -8,8 +8,8 @@ const ids = @import("../ir/id.zig");
 const instruction = @import("../ir/instruction.zig");
 const operand = @import("../ir/operand.zig");
 const printer = @import("../ir/printer.zig");
-const pseudo = @import("../ir/pseudo.zig");
 const program_ir = @import("../ir/program.zig");
+const pseudo = @import("../ir/pseudo.zig");
 const validator = @import("../ir/validator.zig");
 
 pub const block_arguments = @import("block_arguments.zig");

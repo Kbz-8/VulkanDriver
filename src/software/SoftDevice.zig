@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
 const SoftQueue = @import("SoftQueue.zig");
 const blitter_jit = if (base.config.soft_jit) @import("device/blitter/jit.zig") else void;
@@ -17,8 +17,8 @@ pub const SoftEvent = @import("SoftEvent.zig");
 pub const SoftFence = @import("SoftFence.zig");
 pub const SoftFramebuffer = @import("SoftFramebuffer.zig");
 pub const SoftImage = @import("SoftImage.zig");
-pub const SoftInstance = @import("SoftInstance.zig");
 pub const SoftImageView = @import("SoftImageView.zig");
+pub const SoftInstance = @import("SoftInstance.zig");
 pub const SoftPipeline = @import("SoftPipeline.zig");
 pub const SoftPipelineCache = @import("SoftPipelineCache.zig");
 pub const SoftPipelineLayout = @import("SoftPipelineLayout.zig");

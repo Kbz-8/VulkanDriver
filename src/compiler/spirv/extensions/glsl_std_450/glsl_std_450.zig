@@ -1,8 +1,8 @@
 const std = @import("std");
 const ir = @import("../../../ir/ir.zig");
-const ext = @import("../types.zig");
-const vector_helper = @import("../../vector.zig");
 const matrix_helper = @import("../../matrix.zig");
+const vector_helper = @import("../../vector.zig");
+const ext = @import("../types.zig");
 const packing = @import("packing.zig");
 
 pub const Opcode = enum(u32) {

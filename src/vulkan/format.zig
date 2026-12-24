@@ -1,7 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const lib = @import("lib.zig");
 const zm = @import("zmath");
+const lib = @import("lib.zig");
 
 pub fn fromAspect(format: vk.Format, aspect: vk.ImageAspectFlags) vk.Format {
     if (aspect.color or (aspect.depth and aspect.stencil)) {

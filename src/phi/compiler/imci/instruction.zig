@@ -1,5 +1,5 @@
-const registers = @import("registers.zig");
 const encoding = @import("encoding.zig");
+const registers = @import("registers.zig");
 
 pub const Opcode = enum {
     @"and",

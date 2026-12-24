@@ -1,10 +1,10 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 
 const VkError = base.VkError;
-const FlintImage = @import("FlintImage.zig");
 const FlintCommandBuffer = @import("FlintCommandBuffer.zig");
+const FlintImage = @import("FlintImage.zig");
 const MemoryRange = @import("MemoryRange.zig");
 
 const copy = @import("copy_commands.zig");

@@ -4,17 +4,17 @@ const shader_ir = @import("shader_ir");
 
 const ExecutionDevice = @import("Device.zig");
 const PipelineState = ExecutionDevice.PipelineState;
-const SoftDevice = @import("../SoftDevice.zig");
-const Shader = @import("runtime/Shader.zig");
-const Program = @import("runtime/Program.zig");
-const RegisterFile = @import("runtime/RegisterFile.zig");
-const Interpreter = @import("runtime/interpreter/Runtime.zig");
-const execution = @import("runtime/execution.zig");
-const simd = @import("runtime/simd.zig");
-const jit = @import("runtime/jit/jit.zig");
 const SoftBufferView = @import("../SoftBufferView.zig");
+const SoftDevice = @import("../SoftDevice.zig");
 const SoftImageView = @import("../SoftImageView.zig");
 const SoftSampler = @import("../SoftSampler.zig");
+const Program = @import("runtime/Program.zig");
+const RegisterFile = @import("runtime/RegisterFile.zig");
+const Shader = @import("runtime/Shader.zig");
+const execution = @import("runtime/execution.zig");
+const Interpreter = @import("runtime/interpreter/Runtime.zig");
+const jit = @import("runtime/jit/jit.zig");
+const simd = @import("runtime/simd.zig");
 
 const VkError = base.VkError;
 const ir = shader_ir.ir;

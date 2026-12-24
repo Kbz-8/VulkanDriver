@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const lib = @import("../lib.zig");
 
 const VkError = base.VkError;
@@ -12,8 +12,8 @@ const SoftImageView = @import("../SoftImageView.zig");
 const SoftPipeline = @import("../SoftPipeline.zig");
 const SoftSampler = @import("../SoftSampler.zig");
 
-const ComputeDispatcher = @import("compute.zig");
 const Renderer = @import("Renderer.zig");
+const ComputeDispatcher = @import("compute.zig");
 
 const Self = @This();
 

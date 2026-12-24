@@ -3,9 +3,9 @@ const vk = @import("vulkan");
 
 const lib = @import("../lib.zig");
 const drm = lib.drm;
+const PresentImage = @import("PresentImage.zig");
 const drm_client = @import("clients/drm.zig");
 const wayland = @import("clients/wayland.zig");
-const PresentImage = @import("PresentImage.zig");
 
 const VkError = @import("../error_set.zig").VkError;
 const Instance = lib.Instance;

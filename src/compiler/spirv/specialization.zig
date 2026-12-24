@@ -1,6 +1,6 @@
 const std = @import("std");
-const spirv = @import("spirv.zig");
 const ir = @import("../ir/ir.zig");
+const spirv = @import("spirv.zig");
 
 const Constant = ir.constant.Constant;
 

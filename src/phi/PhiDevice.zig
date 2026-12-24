@@ -1,12 +1,12 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const lib = @import("lib.zig");
 
-const PhiQueue = @import("PhiQueue.zig");
-const PhiPhysicalDevice = @import("PhiPhysicalDevice.zig");
-const PhiTransport = @import("PhiTransport.zig");
 const phi_daemon = @import("phi_daemon");
+const PhiPhysicalDevice = @import("PhiPhysicalDevice.zig");
+const PhiQueue = @import("PhiQueue.zig");
+const PhiTransport = @import("PhiTransport.zig");
 
 pub const PhiBinarySemaphore = @import("PhiBinarySemaphore.zig");
 pub const PhiBuffer = @import("PhiBuffer.zig");
@@ -20,8 +20,8 @@ pub const PhiEvent = @import("PhiEvent.zig");
 pub const PhiFence = @import("PhiFence.zig");
 pub const PhiFramebuffer = @import("PhiFramebuffer.zig");
 pub const PhiImage = @import("PhiImage.zig");
-pub const PhiInstance = @import("PhiInstance.zig");
 pub const PhiImageView = @import("PhiImageView.zig");
+pub const PhiInstance = @import("PhiInstance.zig");
 pub const PhiPipeline = @import("PhiPipeline.zig");
 pub const PhiPipelineCache = @import("PhiPipelineCache.zig");
 pub const PhiPipelineLayout = @import("PhiPipelineLayout.zig");

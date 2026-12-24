@@ -5,8 +5,8 @@
 //! single source of truth for image addresses and pitches.
 
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const lib = @import("lib.zig");
 
 const FlintDeviceMemory = @import("FlintDeviceMemory.zig");

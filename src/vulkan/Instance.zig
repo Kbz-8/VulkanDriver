@@ -1,13 +1,13 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
-const utils = @import("utils.zig");
 const drm = @import("drm.zig");
 const lib = @import("lib.zig");
+const utils = @import("utils.zig");
 
-const VkError = @import("error_set.zig").VkError;
 const Dispatchable = @import("Dispatchable.zig").Dispatchable;
 const PhysicalDevice = @import("PhysicalDevice.zig");
+const VkError = @import("error_set.zig").VkError;
 
 const root = @import("root");
 

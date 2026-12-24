@@ -1,8 +1,8 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const VkError = @import("error_set.zig").VkError;
 const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
+const VkError = @import("error_set.zig").VkError;
 
 const Device = @import("Device.zig");
 const Image = @import("Image.zig");

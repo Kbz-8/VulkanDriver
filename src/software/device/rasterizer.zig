@@ -1,16 +1,16 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const shader_types = @import("../shader_types.zig");
 const zm = base.zm;
 
 const clip = @import("clip.zig");
 
+const fragment = @import("fragment.zig");
 const bresenham = @import("rasterizer/bresenham.zig");
+const common = @import("rasterizer/common.zig");
 const edge_function = @import("rasterizer/edge_function.zig");
 const tile_scheduler = @import("rasterizer/tile_scheduler.zig");
-const common = @import("rasterizer/common.zig");
-const fragment = @import("fragment.zig");
 
 const Renderer = @import("Renderer.zig");
 const Vertex = Renderer.Vertex;

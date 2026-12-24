@@ -1,9 +1,9 @@
 const std = @import("std");
-const vk = @import("vulkan");
 pub const base = @import("base");
+const vk = @import("vulkan");
 
-pub const kmd = @import("kmd.zig");
 pub const compiler = @import("compiler/compiler.zig");
+pub const kmd = @import("kmd.zig");
 
 pub const c = @import("intel_c");
 pub const config = base.config;

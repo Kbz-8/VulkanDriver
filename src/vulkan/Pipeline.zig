@@ -1,7 +1,7 @@
-const vk = @import("vulkan");
 const std = @import("std");
-const shader_ir = @import("shader_ir");
 const config = @import("config");
+const shader_ir = @import("shader_ir");
+const vk = @import("vulkan");
 
 const NonDispatchable = @import("NonDispatchable.zig").NonDispatchable;
 

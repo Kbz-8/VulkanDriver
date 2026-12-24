@@ -1,6 +1,6 @@
 const std = @import("std");
-const vk = @import("vulkan");
 const base = @import("base");
+const vk = @import("vulkan");
 const jet = @import("../../jet/jet.zig");
 const compressed = @import("../compressed.zig");
 const RoutineCache = @import("../routine_cache.zig").RoutineCache;

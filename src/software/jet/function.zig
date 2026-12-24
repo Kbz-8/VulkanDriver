@@ -1,7 +1,7 @@
 const asmjit = @import("asmjit");
 const Builder = @import("Builder.zig");
-const value = @import("value.zig");
 const pointer = @import("pointer.zig");
+const value = @import("value.zig");
 
 pub fn ArgType(comptime Param: type) type {
     return switch (@typeInfo(Param)) {
