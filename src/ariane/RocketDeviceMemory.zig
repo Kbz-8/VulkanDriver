@@ -24,10 +24,6 @@ host_visible: bool,
 mapped_offset: vk.DeviceSize = 0,
 mapped_size: vk.DeviceSize = 0,
 
-pub fn fromBase(interface: *Interface) *Self {
-    return @alignCast(@fieldParentPtr("interface", interface));
-}
-
 pub fn create(device: *RocketDevice, allocator: std.mem.Allocator, size: vk.DeviceSize, memory_type_index: u32) VkError!*Self {
     const mem_props = &device.interface.physical_device.mem_props;
     if (memory_type_index >= mem_props.memory_type_count)
@@ -67,8 +63,8 @@ pub fn create(device: *RocketDevice, allocator: std.mem.Allocator, size: vk.Devi
 }
 
 pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) void {
-    const self = fromBase(interface);
-    const device = RocketDevice.fromBase(interface.owner);
+    const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
+    const device: *RocketDevice = @alignCast(@fieldParentPtr("interface", interface.owner));
 
     unmap(interface);
     device.physical_device.freeVram(self.gpu_address, self.allocated_size);
@@ -76,17 +72,17 @@ pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) void {
 }
 
 pub fn flushRange(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) VkError!void {
-    const self = fromBase(interface);
+    const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
     try self.validateMappedRange(offset, size);
 }
 
 pub fn invalidateRange(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) VkError!void {
-    const self = fromBase(interface);
+    const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
     try self.validateMappedRange(offset, size);
 }
 
 pub fn map(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) VkError![]u8 {
-    const self = fromBase(interface);
+    const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
     if (!self.host_visible or interface.is_mapped) {
         return VkError.MemoryMapFailed;
     }
@@ -114,7 +110,7 @@ pub fn map(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) Vk
 }
 
 pub fn unmap(interface: *Interface) void {
-    const self = fromBase(interface);
+    const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
     interface.is_mapped = false;
     self.mapped_offset = 0;
     self.mapped_size = 0;

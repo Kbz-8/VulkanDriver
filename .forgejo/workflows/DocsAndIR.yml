@@ -16,7 +16,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: https://codeberg.org/mlugg/setup-zig@v2
+      - uses: https://github.com/mlugg/setup-zig@v2
 
       - name: Installing dependencies
         run: apt update && apt install spirv-tools lftp
