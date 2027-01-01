@@ -65,9 +65,8 @@ fn destroy(interface: *Interface, allocator: std.mem.Allocator) VkError!void {
 }
 
 fn requestPhysicalDevices(interface: *Interface, allocator: std.mem.Allocator, devices: []base.drm.Card) VkError!void {
-    if (interface.physical_devices.items.len != 0) {
+    if (interface.physical_devices.items.len != 0)
         return;
-    }
 
     const io_var = interface.io();
 

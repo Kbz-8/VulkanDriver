@@ -16,16 +16,8 @@ interface: Interface,
 
 remote_handle: u64,
 scif_offset: ?u64,
-
-/// Size of the region registered with SCIF.
-/// This is allocation size rounded up to page size.
 registered_size: usize,
-
-/// Bytes exposed through vkMapMemory.
-/// For HOST_VISIBLE memory this is a slice of host_backing.
 data: ?[]u8,
-
-/// Full page-aligned/page-rounded allocation registered with SCIF.
 host_backing: ?[]u8,
 
 pub fn create(device: *PhiDevice, allocator: std.mem.Allocator, size: vk.DeviceSize, memory_type_index: u32) VkError!*Self {
@@ -182,18 +174,16 @@ pub fn map(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) Vk
     const data = self.data orelse return VkError.MemoryMapFailed;
     const map_offset = std.math.cast(usize, offset) orelse return VkError.MemoryMapFailed;
 
-    if (map_offset >= data.len) {
+    if (map_offset >= data.len)
         return VkError.MemoryMapFailed;
-    }
 
     const map_size = if (size == vk.WHOLE_SIZE)
         data.len - map_offset
     else
         std.math.cast(usize, size) orelse return VkError.MemoryMapFailed;
 
-    if (map_size > data.len - map_offset) {
+    if (map_size > data.len - map_offset)
         return VkError.MemoryMapFailed;
-    }
 
     return data[map_offset .. map_offset + map_size];
 }

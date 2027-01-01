@@ -2,6 +2,8 @@ const std = @import("std");
 const base = @import("base");
 const vk = @import("vulkan");
 
+const Kmd = @import("kmd.zig");
+
 const RocketBinarySemaphore = @import("RocketBinarySemaphore.zig");
 const RocketBuffer = @import("RocketBuffer.zig");
 const RocketBufferView = @import("RocketBufferView.zig");
@@ -30,7 +32,7 @@ const Self = @This();
 pub const Interface = base.Device;
 
 interface: Interface,
-physical_device: *RocketPhysicalDevice,
+kernel_device: Kmd.Device,
 
 pub fn fromBase(interface: *Interface) *Self {
     return @alignCast(@fieldParentPtr("interface", interface));
@@ -47,9 +49,9 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
         }
     }
 
-    const rocket_physical_device: *RocketPhysicalDevice = @alignCast(@fieldParentPtr("interface", physical_device));
-    try rocket_physical_device.acquireVram();
-    errdefer if (!initialized) rocket_physical_device.releaseVram();
+    const rocket_physical_device: *const RocketPhysicalDevice = @alignCast(@fieldParentPtr("interface", physical_device));
+    var kernel_device = try Kmd.Device.open(instance.io(), rocket_physical_device.getNodePath());
+    errdefer if (!initialized) kernel_device.close(instance.io());
 
     var interface = try Interface.init(allocator, instance, physical_device, info);
 
@@ -87,8 +89,9 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
 
     self.* = .{
         .interface = interface,
-        .physical_device = rocket_physical_device,
+        .kernel_device = kernel_device,
     };
+
     initialized = true;
 
     try self.interface.createQueues(allocator, info);
@@ -98,7 +101,7 @@ pub fn create(instance: *base.Instance, physical_device: *base.PhysicalDevice, a
 
 pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) VkError!void {
     const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
-    self.physical_device.releaseVram();
+    self.kernel_device.close(interface.io());
     allocator.destroy(self);
 }
 

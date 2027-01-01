@@ -1,10 +1,10 @@
 const std = @import("std");
 const base = @import("base");
+const builtin = @import("builtin");
 const vk = @import("vulkan");
 
 const RocketPhysicalDevice = @import("RocketPhysicalDevice.zig");
-const protocol = @import("protocol.zig");
-const transport = @import("transport.zig");
+const kmd = @import("kmd.zig");
 
 const Dispatchable = base.Dispatchable;
 
@@ -59,7 +59,7 @@ pub fn create(allocator: std.mem.Allocator, info: *const vk.InstanceCreateInfo) 
         .requestPhysicalDevices = requestPhysicalDevices,
         .releasePhysicalDevices = releasePhysicalDevices,
         .io = io,
-        .enumerate_drm_devices = false,
+        .enumerate_drm_devices = builtin.os.tag == .linux,
     };
 
     self.interface = interface;
@@ -73,71 +73,61 @@ fn destroy(interface: *Interface, allocator: std.mem.Allocator) VkError!void {
     allocator.destroy(self);
 }
 
-fn requestPhysicalDevices(interface: *Interface, allocator: std.mem.Allocator, _: []base.drm.Card) VkError!void {
+fn requestPhysicalDevices(interface: *Interface, allocator: std.mem.Allocator, devices: []base.drm.Card) VkError!void {
+    if (comptime builtin.os.tag != .linux) // ArianeGPU only has Linux support
+        return;
+
+    const io_var = interface.io();
+    defer for (devices) |device| device.close(io_var);
+
     if (interface.physical_devices.items.len != 0)
         return;
 
-    var connection = transport.Connection.connect(protocol.default_socket_path) catch return VkError.InitializationFailed;
-    errdefer connection.close();
+    for (devices) |device| {
+        const drm_device = device.getDevice(io_var, allocator, .{}) catch continue;
 
-    const request = protocol.HelloRequest{ .host_protocol_version = protocol.protocol_version };
-    const request_bytes = std.mem.asBytes(&request);
-    const request_header = protocol.MessageHeader{
-        .type = @backingInt(protocol.PacketType.hello),
-        .sequence = 1,
-        .payload_size = request_bytes.len,
-    };
-    const request_header_bytes = std.mem.asBytes(&request_header);
-    connection.writeAll(request_header_bytes) catch return VkError.InitializationFailed;
-    connection.writeAll(request_bytes) catch return VkError.InitializationFailed;
+        if (drm_device.node_type != .render or
+            std.meta.activeTag(drm_device.device_info) != .pci or
+            drm_device.device_info.pci.vendor_id != kmd.pci_vendor_id)
+            continue;
 
-    var header: protocol.MessageHeader = undefined;
-    connection.readAll(std.mem.asBytes(&header)) catch return VkError.InitializationFailed;
-    if (header.magic != protocol.protocol_magic)
-        return VkError.InitializationFailed;
+        const version = device.getVersion(io_var, allocator) catch continue;
+        defer version.deinit(allocator);
 
-    if (header.version != protocol.protocol_version) {
-        std.log.err("MercureISS speaks protocol v{d}, driver is v{d}", .{ header.version, protocol.protocol_version });
-        return VkError.InitializationFailed;
+        if (!std.mem.eql(u8, version.name, kmd.driver_name))
+            continue;
+
+        const device_info = kmd.DeviceInfo.query(device, io_var) catch |err| {
+            std.log.scoped(.RocketInstance).err("Failed to query Ariane device {s}: {s}", .{ drm_device.nodePath(), @errorName(err) });
+            continue;
+        };
+
+        const physical_device = try RocketPhysicalDevice.create(allocator, interface, &drm_device, version.desc, device_info);
+        errdefer physical_device.interface.release(allocator) catch @panic("Caught an error while handling an error");
+
+        const dispatchable = try Dispatchable(base.PhysicalDevice).wrap(allocator, &physical_device.interface);
+        errdefer dispatchable.destroy(allocator);
+
+        interface.physical_devices.append(allocator, dispatchable) catch return VkError.OutOfHostMemory;
     }
-
-    if (header.type != @backingInt(protocol.PacketType.hello))
-        return VkError.InitializationFailed;
-
-    if (header.payload_size != @sizeOf(protocol.HelloReply))
-        return VkError.InitializationFailed;
-
-    var reply: protocol.HelloReply = undefined;
-    connection.readAll(std.mem.asBytes(&reply)) catch return VkError.InitializationFailed;
-
-    switch (reply.result.status) {
-        .ok => {},
-        .unsupported_version => {
-            std.log.err("MercureISS rejected host protocol v{d}", .{protocol.protocol_version});
-            return VkError.InitializationFailed;
-        },
-        else => {
-            std.log.err("MercureISS hello failed: {s}", .{@tagName(reply.result.status)});
-            return VkError.InitializationFailed;
-        },
-    }
-
-    const physical_device = try RocketPhysicalDevice.create(allocator, interface, connection, reply.session_id, reply.max_vram_size, reply.wave_width);
-    errdefer physical_device.interface.release(allocator) catch @panic("Caught an error while handling an error");
-
-    const dispatchable = try Dispatchable(base.PhysicalDevice).wrap(allocator, &physical_device.interface);
-    errdefer dispatchable.destroy(allocator);
-
-    interface.physical_devices.append(allocator, dispatchable) catch return VkError.OutOfHostMemory;
 }
 
 fn releasePhysicalDevices(interface: *Interface, allocator: std.mem.Allocator) VkError!void {
+    var result: ?VkError = null;
+
     for (interface.physical_devices.items) |physical_device| {
-        try physical_device.object.release(allocator);
+        physical_device.object.release(allocator) catch |err| {
+            if (result == null)
+                result = err;
+        };
         physical_device.destroy(allocator);
     }
+
     interface.physical_devices.deinit(allocator);
     interface.physical_devices = .empty;
+
+    if (result) |err|
+        return err;
 }
 
 fn io(interface: *Interface) std.Io {

@@ -30,8 +30,7 @@ pub const RocketRenderPass = @import("RocketRenderPass.zig");
 pub const RocketSampler = @import("RocketSampler.zig");
 pub const RocketShaderModule = @import("RocketShaderModule.zig");
 
-pub const protocol = @import("protocol.zig");
-pub const transport = @import("transport.zig");
+pub const kmd = @import("kmd.zig");
 
 pub const Instance = RocketInstance;
 
@@ -76,7 +75,6 @@ test {
     std.testing.refAllDecls(RocketRenderPass);
     std.testing.refAllDecls(RocketSampler);
     std.testing.refAllDecls(RocketShaderModule);
-    std.testing.refAllDecls(transport);
-    std.testing.refAllDecls(protocol);
+    std.testing.refAllDecls(kmd);
     std.testing.refAllDecls(base);
 }
