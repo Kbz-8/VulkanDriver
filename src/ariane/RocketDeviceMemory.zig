@@ -36,8 +36,8 @@ pub fn create(device: *RocketDevice, allocator: std.mem.Allocator, size: vk.Devi
 
     var interface = try Interface.init(&device.interface, size, memory_type_index);
 
-    var allocation = try device.kmd.allocateMemory(device.interface.io(), size, host_visible);
-    errdefer allocation.deinit(&device.kmd, device.interface.io());
+    var allocation = try device.kernel_device.allocateMemory(device.interface.io(), size, host_visible);
+    errdefer allocation.deinit(&device.kernel_device, device.interface.io());
 
     interface.vtable = &.{
         .destroy = destroy,
@@ -61,7 +61,7 @@ pub fn destroy(interface: *Interface, allocator: std.mem.Allocator) void {
     const device: *RocketDevice = @alignCast(@fieldParentPtr("interface", interface.owner));
 
     unmap(interface);
-    self.allocation.deinit(&device.kmd, interface.owner.io());
+    self.allocation.deinit(&device.kernel_device, interface.owner.io());
     allocator.destroy(self);
 }
 
@@ -70,7 +70,7 @@ pub fn flushRange(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceS
     const device: *RocketDevice = @alignCast(@fieldParentPtr("interface", interface.owner));
 
     try self.validateMappedRange(offset, size);
-    try self.allocation.flushRange(&device.kmd, interface.owner.io(), offset, size);
+    try self.allocation.flushRange(&device.kernel_device, interface.owner.io(), offset, size);
 }
 
 pub fn invalidateRange(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) VkError!void {
@@ -78,7 +78,7 @@ pub fn invalidateRange(interface: *Interface, offset: vk.DeviceSize, size: vk.De
     const device: *RocketDevice = @alignCast(@fieldParentPtr("interface", interface.owner));
 
     try self.validateMappedRange(offset, size);
-    try self.allocation.invalidateRange(&device.kmd, interface.owner.io(), offset, size);
+    try self.allocation.invalidateRange(&device.kernel_device, interface.owner.io(), offset, size);
 }
 
 pub fn map(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) VkError![]u8 {
@@ -95,7 +95,7 @@ pub fn map(interface: *Interface, offset: vk.DeviceSize, size: vk.DeviceSize) Vk
     if (map_size == 0 or map_size > available)
         return VkError.MemoryMapFailed;
 
-    const data = try self.allocation.map(&device.kmd, interface.owner.io(), offset, map_size);
+    const data = try self.allocation.map(&device.kernel_device, interface.owner.io(), offset, map_size);
 
     interface.is_mapped = true;
     self.mapped_offset = offset;
